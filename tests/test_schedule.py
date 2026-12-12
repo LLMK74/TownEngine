@@ -117,3 +117,25 @@ def test_format_days():
     assert format_days("1,2,3,4,5") == "lun–ven"
     assert format_days("6,7") == "week-end"
     assert format_days("1,3,5") == "lun, mer, ven"
+
+
+def test_no_rule_falls_back_to_home(tmp_path):
+    conn, mira, bar, office = make_world(tmp_path)
+    home = conn.execute("INSERT INTO locations (name) VALUES ('Studio de Mira')").lastrowid
+    conn.execute("UPDATE characters SET home_location_id = ? WHERE id = ?", (home, mira))
+    conn.commit()
+    assert resolve_at(conn, mira, datetime.fromisoformat("2087-03-16T12:00")) == (home, None, "home")
+    plan = plan_interval(conn, mira, datetime.fromisoformat("2087-03-16T11:00"), datetime.fromisoformat("2087-03-16T12:00"))
+    commit_positions(conn, mira, plan)
+    conn.commit()
+    assert conn.execute(
+        "SELECT current_location_id FROM characters WHERE id = ?", (mira,)
+    ).fetchone()["current_location_id"] == home
+    assert conn.execute(
+        "SELECT location_id FROM location_history WHERE character_id = ? AND end_time IS NULL", (mira,)
+    ).fetchone()["location_id"] == home
+
+
+def test_without_home_character_stays(tmp_path):
+    conn, mira, bar, office = make_world(tmp_path)
+    assert resolve_at(conn, mira, datetime.fromisoformat("2087-03-16T12:00")) == (None, None, "position")

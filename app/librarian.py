@@ -1,0 +1,152 @@
+import json
+import re
+import sqlite3
+from datetime import datetime
+from typing import AsyncIterator
+
+from .schedule import iso_minutes
+
+LIBRARIAN_VERSION = 1
+
+LIBRARIAN_SYSTEM = """Tu es l'archiviste d'un monde de roleplay. On te donne les derniers échanges
+d'une conversation avec leur date dans le monde. Extrais uniquement les informations durables au
+format JSON strict :
+{"interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu ou null", "summary": "résumé factuel", "importance": 2}],
+ "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "résumé factuel", "importance": 1}]}
+Règles :
+- interactions = échanges notables ENTRE deux personnages ou plus ; events = faits concernant un seul personnage ou le monde.
+- importance : 1 anodin, 2 notable, 3 majeur.
+- N'invente rien, n'extrapole pas. Ignore salutations et frivolités. Utilise les dates des messages.
+- Réponds UNIQUEMENT avec le JSON."""
+
+
+class LLMStubError(RuntimeError):
+    pass
+
+
+async def _collect(stream: AsyncIterator[str]) -> str:
+    parts = []
+    async for delta in stream:
+        parts.append(delta)
+    return "".join(parts)
+
+
+def _parse_json(text: str) -> dict:
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if not match:
+        return {}
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _clamp_importance(value) -> int:
+    try:
+        return max(1, min(3, int(value)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _parse_world_time(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return iso_minutes(datetime.fromisoformat(value))
+    except ValueError:
+        return None
+
+
+async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) -> dict:
+    session = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    if session is None:
+        raise ValueError("Session inconnue")
+    rows = conn.execute(
+        "SELECT id, timestamp_world, role, content FROM messages "
+        "WHERE session_id = ? AND id > ? ORDER BY id",
+        (session_id, session["last_extracted_id"]),
+    ).fetchall()
+    if not rows:
+        return {"interactions": 0, "events": 0, "processed": 0}
+
+    characters = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    roster = ", ".join(name.title() for name in characters)
+    locations = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+
+    lines = [f"Personnages connus : {roster}", ""]
+    for row in rows:
+        if row["role"] == "narrator":
+            author = "Narration"
+        elif row["role"] == "assistant":
+            author = next(
+                (name.title() for name, cid in characters.items() if cid == session["character_id"]),
+                "Personnage",
+            )
+        else:
+            author = "Utilisateur"
+        lines.append(f"[{row['timestamp_world']}] {author} : {row['content']}")
+    messages = [
+        {"role": "system", "content": LIBRARIAN_SYSTEM},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+    text = await _collect(llm.stream_chat(messages))
+    data = _parse_json(text)
+
+    created_interactions = 0
+    for entry in data.get("interactions", []):
+        if not isinstance(entry, dict):
+            continue
+        ids = [characters.get(str(name).lower()) for name in entry.get("characters", [])]
+        ids = sorted({cid for cid in ids if cid is not None})
+        if len(ids) < 2:
+            continue
+        start = _parse_world_time(entry.get("start")) or rows[0]["timestamp_world"]
+        end = _parse_world_time(entry.get("end"))
+        location_name = str(entry.get("location") or "").lower()
+        location_id = locations.get(location_name)
+        summary = str(entry.get("summary") or "").strip()
+        if not summary:
+            continue
+        conn.execute(
+            "INSERT INTO interactions (timestamp_world, time_end, character_ids, location_id, summary, "
+            "importance, source_message_start, source_message_end, model, prompt_version) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (start, end, ",".join(str(i) for i in ids), location_id, summary,
+             _clamp_importance(entry.get("importance")), rows[0]["id"], rows[-1]["id"], model, LIBRARIAN_VERSION),
+        )
+        created_interactions += 1
+
+    created_events = 0
+    for entry in data.get("events", []):
+        if not isinstance(entry, dict):
+            continue
+        ids = [characters.get(str(name).lower()) for name in entry.get("characters", [])]
+        ids = sorted({cid for cid in ids if cid is not None})
+        summary = str(entry.get("summary") or "").strip()
+        if not summary or not ids:
+            continue
+        start = _parse_world_time(entry.get("start")) or rows[0]["timestamp_world"]
+        end = _parse_world_time(entry.get("end"))
+        conn.execute(
+            "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance, "
+            "source_message_start, source_message_end, model, prompt_version) "
+            "VALUES (?, ?, 'fact', ?, NULL, ?, ?, ?, ?, ?, ?)",
+            (start, end, ",".join(str(i) for i in ids), summary,
+             _clamp_importance(entry.get("importance")), rows[0]["id"], rows[-1]["id"], model, LIBRARIAN_VERSION),
+        )
+        created_events += 1
+
+    conn.execute(
+        "UPDATE sessions SET last_extracted_id = ? WHERE id = ?",
+        (rows[-1]["id"], session_id),
+    )
+    conn.commit()
+    return {"interactions": created_interactions, "events": created_events, "processed": len(rows)}

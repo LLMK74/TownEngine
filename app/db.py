@@ -16,13 +16,15 @@ CREATE TABLE IF NOT EXISTS characters (
     name TEXT NOT NULL UNIQUE,
     description TEXT NOT NULL DEFAULT '',
     personality TEXT NOT NULL DEFAULT '',
-    current_location_id INTEGER REFERENCES locations(id)
+    current_location_id INTEGER REFERENCES locations(id),
+    home_location_id INTEGER REFERENCES locations(id)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY,
     character_id INTEGER NOT NULL REFERENCES characters(id),
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_extracted_id INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -80,11 +82,52 @@ CREATE TABLE IF NOT EXISTS events (
     character_ids TEXT NOT NULL DEFAULT '',
     location_id INTEGER REFERENCES locations(id),
     summary TEXT NOT NULL,
+    importance INTEGER NOT NULL DEFAULT 1,
     superseded_by INTEGER REFERENCES events(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_time ON events(timestamp_world);
+
+CREATE TABLE IF NOT EXISTS interactions (
+    id INTEGER PRIMARY KEY,
+    timestamp_world TEXT NOT NULL,
+    time_end TEXT,
+    character_ids TEXT NOT NULL,
+    location_id INTEGER REFERENCES locations(id),
+    summary TEXT NOT NULL,
+    importance INTEGER NOT NULL DEFAULT 1,
+    source_message_start INTEGER,
+    source_message_end INTEGER,
+    model TEXT,
+    prompt_version INTEGER NOT NULL DEFAULT 1,
+    superseded_by INTEGER REFERENCES interactions(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_interactions_time ON interactions(timestamp_world);
 """
+
+MIGRATION_COLUMNS = {
+    "characters": {"home_location_id": "INTEGER REFERENCES locations(id)"},
+    "sessions": {"last_extracted_id": "INTEGER NOT NULL DEFAULT 0"},
+    "events": {
+        "importance": "INTEGER NOT NULL DEFAULT 1",
+        "source_message_start": "INTEGER",
+        "source_message_end": "INTEGER",
+        "model": "TEXT",
+        "prompt_version": "INTEGER NOT NULL DEFAULT 1",
+    },
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, columns in MIGRATION_COLUMNS.items():
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if not existing:
+            continue
+        for name, declaration in columns.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    conn.commit()
 
 
 def connect(path: Path | str) -> sqlite3.Connection:
@@ -94,6 +137,7 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 

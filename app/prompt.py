@@ -1,6 +1,9 @@
+import re
 import sqlite3
 from datetime import datetime
 
+from .dates_fr import format_world_date
+from .memory import _keywords, format_memories, relevant_memories
 from .schedule import resolve_at, schedule_summary
 
 SYSTEM_HEADER = (
@@ -9,18 +12,9 @@ SYSTEM_HEADER = (
     "autres que les siennes. Réponds en français, dans le ton du personnage.\n"
 )
 
-WEEKDAYS_FR = {1: "lundi", 2: "mardi", 3: "mercredi", 4: "jeudi", 5: "vendredi", 6: "samedi", 7: "dimanche"}
-MONTHS_FR = {
-    1: "janvier", 2: "février", 3: "mars", 4: "avril", 5: "mai", 6: "juin",
-    7: "juillet", 8: "août", 9: "septembre", 10: "octobre", 11: "novembre", 12: "décembre",
-}
 
-
-def format_world_date(dt: datetime) -> str:
-    return (
-        f"{WEEKDAYS_FR[dt.isoweekday()]} {dt.day} {MONTHS_FR[dt.month]} {dt.year}, "
-        f"{dt.strftime('%H:%M')}"
-    )
+def _extract_keywords(text: str) -> set[str]:
+    return _keywords(text or "")
 
 
 def estimate_tokens(text: str, chars_per_token: int) -> int:
@@ -48,7 +42,13 @@ def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
     return " > ".join(reversed(parts))
 
 
-def build_system_prompt(conn: sqlite3.Connection, character: sqlite3.Row, world_time: datetime, world_rules: str) -> str:
+def build_system_prompt(
+    conn: sqlite3.Connection,
+    character: sqlite3.Row,
+    world_time: datetime,
+    world_rules: str,
+    session_id: int | None = None,
+) -> str:
     resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
     location_id = resolved if resolved is not None else character["current_location_id"]
     where = location_path(conn, location_id)
@@ -77,7 +77,32 @@ def build_system_prompt(conn: sqlite3.Connection, character: sqlite3.Row, world_
         situation += f"\nActivité en cours : {activity}"
     situation += location_desc
     sections.append(situation)
+    memories = retrieve_memories(conn, character, world_time, location_id, session_id)
+    if memories:
+        sections.append(memories)
     return "\n".join(sections)
+
+
+def retrieve_memories(
+    conn: sqlite3.Connection,
+    character: sqlite3.Row,
+    world_time: datetime,
+    location_id: int | None,
+    session_id: int | None,
+) -> str:
+    if session_id is None:
+        return ""
+    rows = conn.execute(
+        "SELECT content FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT 10",
+        (session_id,),
+    ).fetchall()
+    context_words: set[str] = set()
+    for row in rows:
+        context_words |= _extract_keywords(row["content"])
+    memories = relevant_memories(
+        conn, character["id"], world_time, context_words=context_words, location_id=location_id
+    )
+    return format_memories(memories)
 
 
 def build_llm_messages(

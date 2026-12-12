@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=2">
 </head>
 <body>
   <main class="layout">
@@ -67,7 +67,7 @@
         <input id="char-name" placeholder="Nom" required>
         <textarea id="char-desc" rows="2" placeholder="Description"></textarea>
         <textarea id="char-personality" rows="2" placeholder="Personnalité"></textarea>
-        <select id="char-location"></select>
+        <select id="char-home"></select>
         <button type="submit">Créer</button>
       </form>
 
@@ -89,10 +89,13 @@
         <select id="character-select"></select>
         <button id="new-session-btn">Nouvelle session</button>
       </div>
+      <div class="session-row">
+        <button id="extract-btn" class="secondary">Extraire les faits</button>
+      </div>
       <p id="session-status" class="muted">Aucune session</p>
       <p class="muted" id="llm-url"></p>
     </aside>
   </main>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=2"></script>
 </body>
 </html>

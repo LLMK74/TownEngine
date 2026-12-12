@@ -39,6 +39,11 @@ def resolve_at(conn: sqlite3.Connection, character_id: int, dt: datetime) -> tup
         days = {int(d) for d in rule["days"].split(",") if d.strip()}
         if weekday in days and parse_hhmm(rule["start_time"]) <= moment < parse_hhmm(rule["end_time"]):
             return rule["location_id"], rule["activity"] or None, "schedule"
+    character = conn.execute(
+        "SELECT home_location_id FROM characters WHERE id = ?", (character_id,)
+    ).fetchone()
+    if character is not None and character["home_location_id"] is not None:
+        return character["home_location_id"], None, "home"
     return None, None, "position"
 
 
