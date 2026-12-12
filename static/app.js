@@ -311,6 +311,9 @@ async function loadCharacterDetail() {
   $("detail-edit-name").value = c.name || "";
   $("detail-edit-description").value = c.description || "";
   $("detail-edit-personality").value = c.personality || "";
+  $("detail-persona").textContent = c.is_user
+    ? "✓ C'est mon personnage"
+    : "C'est mon personnage";
   const editHome = $("detail-edit-home");
   editHome.innerHTML = '<option value="">—</option>';
   for (const l of locations) {
@@ -354,6 +357,25 @@ function fillParentSelects() {
     if (previous) select.value = previous;
   }
 }
+
+$("detail-persona").addEventListener("click", async () => {
+  if (!selectedCharacterId) return;
+  const state = await (await fetch("/api/state")).json();
+  const c = state.characters.find((x) => x.id === selectedCharacterId);
+  if (!c) return;
+  const res = await fetch(`/api/characters/${selectedCharacterId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ is_user: !c.is_user }),
+  });
+  if (!res.ok) {
+    const detail = (await res.json()).detail || res.statusText;
+    alert(`Modification impossible : ${detail}`);
+    return;
+  }
+  await refresh();
+  loadCharacterDetail();
+});
 
 $("detail-edit").addEventListener("click", () => {
   $("detail-edit-form").classList.toggle("hidden");
