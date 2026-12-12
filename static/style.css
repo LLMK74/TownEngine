@@ -168,10 +168,6 @@ textarea, input, select, button {
   width: 70px;
 }
 
-#character-select[multiple] {
-  min-height: 84px;
-}
-
 
 .panel-tabs {
   display: flex;
@@ -201,12 +197,46 @@ textarea, input, select, button {
   overflow-y: auto;
 }
 
-#scene-active .session-row {
+#session-active .session-row {
   margin-top: 8px;
 }
 
-#scene-empty {
+#session-picker {
   margin-bottom: 8px;
+}
+
+#session-picker .character-item {
+  padding: .3rem .25rem;
+}
+
+#new-session-btn {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.split-btn {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.split-btn button:first-child {
+  flex: 1;
+}
+
+#end-scene-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+#end-scene-menu button {
+  width: 100%;
+}
+
+#end-scene-menu.hidden {
+  display: none;
 }
 
 .character-item .member-remove {
