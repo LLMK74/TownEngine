@@ -15,12 +15,13 @@ function formatTime(iso) {
   return `${FR_DAYS[date.getDay()]} ${date.getDate()} ${FR_MONTHS[date.getMonth()]} ${date.getFullYear()} · ${iso.slice(11, 16)}`;
 }
 
-function addMessage(role, content, timestamp) {
+function addMessage(role, content, timestamp, charName) {
   const div = document.createElement("div");
   div.className = `message ${role}`;
   const meta = document.createElement("span");
   meta.className = "meta";
-  const author = role === "user" ? "Vous" : role === "narrator" ? "Narrateur" : "Personnage";
+  const author =
+    charName || (role === "user" ? "Vous" : role === "narrator" ? "Narrateur" : "Personnage");
   meta.textContent = `${author} — ${formatTime(timestamp)}`;
   const body = document.createElement("span");
   body.textContent = content;
@@ -51,11 +52,12 @@ async function loadState() {
     opt.textContent = l.name;
     homeSelect.appendChild(opt);
   }
+  const npcs = state.characters.filter((c) => !c.is_user);
   for (const c of state.characters) {
     const li = document.createElement("li");
     li.className = "character-item";
     const name = document.createElement("span");
-    name.textContent = c.name;
+    name.textContent = c.is_user ? `${c.name} (toi)` : c.name;
     const loc = document.createElement("span");
     loc.className = "loc";
     loc.textContent = c.location_name || "lieu inconnu";
@@ -63,11 +65,51 @@ async function loadState() {
     li.addEventListener("click", () => selectCharacter(c.id, c.name));
     if (c.id === selectedCharacterId) li.classList.add("selected");
     list.appendChild(li);
+  }
+  select.innerHTML = "";
+  for (const c of npcs) {
     const opt = document.createElement("option");
     opt.value = c.id;
     opt.textContent = c.name;
     select.appendChild(opt);
   }
+  updateParticipantSelect(npcs);
+}
+
+let sceneMembers = [];
+
+function updateParticipantSelect(npcs) {
+  const addSelect = $("add-participant-select");
+  addSelect.innerHTML = "";
+  const others = npcs.filter((c) => !sceneMembers.some((m) => m.id === c.id));
+  if (!sessionId || others.length === 0) {
+    addSelect.disabled = true;
+    $("add-participant-btn").disabled = true;
+    return;
+  }
+  addSelect.disabled = false;
+  $("add-participant-btn").disabled = false;
+  for (const c of others) {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = c.name;
+    addSelect.appendChild(opt);
+  }
+}
+
+async function loadParticipants() {
+  if (!sessionId) {
+    sceneMembers = [];
+    $("scene-info").textContent = "";
+    updateParticipantSelect([]);
+    return;
+  }
+  const res = await fetch(`/api/sessions/${sessionId}/characters`);
+  if (!res.ok) return;
+  sceneMembers = await res.json();
+  $("scene-info").textContent = `Scène : ${sceneMembers.map((m) => m.name).join(", ")}`;
+  const state = await (await fetch("/api/state")).json();
+  updateParticipantSelect(state.characters.filter((c) => !c.is_user));
 }
 
 function selectCharacter(id, name) {
@@ -239,11 +281,13 @@ $("char-form").addEventListener("submit", async (event) => {
       description: $("char-desc").value,
       personality: $("char-personality").value,
       home_location_id: $("char-home").value || null,
+      is_user: $("char-is-user").checked,
     }),
   });
   $("char-name").value = "";
   $("char-desc").value = "";
   $("char-personality").value = "";
+  $("char-is-user").checked = false;
   await refresh();
 });
 
@@ -331,22 +375,34 @@ async function loadMessages() {
 }
 
 async function startSession() {
-  const characterId = Number($("character-select").value);
-  if (!characterId) {
-    $("session-status").textContent = "Créez d'abord un personnage.";
+  const ids = [...$("character-select").selectedOptions].map((o) => Number(o.value));
+  if (ids.length === 0) {
+    $("session-status").textContent = "Sélectionnez au moins un personnage (Ctrl+clic pour plusieurs).";
     return;
   }
   const res = await fetch("/api/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ character_id: characterId }),
+    body: JSON.stringify({ character_ids: ids }),
   });
   const data = await res.json();
   sessionId = data.id;
   localStorage.setItem("townengine_session", String(sessionId));
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
+  await loadParticipants();
 }
+
+$("add-participant-btn").addEventListener("click", async () => {
+  const characterId = Number($("add-participant-select").value);
+  if (!sessionId || !characterId) return;
+  await fetch(`/api/sessions/${sessionId}/characters`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ character_id: characterId }),
+  });
+  await loadParticipants();
+});
 
 $("new-session-btn").addEventListener("click", startSession);
 
@@ -389,26 +445,40 @@ $("chat-form").addEventListener("submit", async (event) => {
   const content = $("content").value.trim();
   if (!content) return;
   const role = document.querySelector('input[name="role"]:checked').value;
+  const advanceMinutes = $("advance-minutes").value ? Number($("advance-minutes").value) : null;
   $("content").value = "";
+  $("advance-minutes").value = "";
   $("send-btn").disabled = true;
-  addMessage(role, content, null);
+  const persona = sceneMembers.find((m) => m.is_user);
+  addMessage(role, content, null, role === "user" ? persona?.name : null);
   let pendingBody = null;
+  let pendingName = null;
 
   try {
-    await streamSSE("/api/chat", { session_id: sessionId, role, content }, (evt) => {
-      if (evt.type === "delta") {
-        if (!pendingBody) pendingBody = addMessage("assistant", "", null);
-        pendingBody.textContent += evt.text;
-        pendingBody.scrollIntoView({ block: "end" });
-      } else if (evt.type === "done") {
-        if (pendingBody) pendingBody.parentElement.remove();
-        addMessage("assistant", evt.message.content, evt.message.timestamp_world);
-        $("world-time").textContent = formatTime(evt.world_time);
-      } else if (evt.type === "error") {
-        if (pendingBody) pendingBody.parentElement.remove();
-        addMessage("narrator", `⚠️ ${evt.message}`, null);
+    await streamSSE(
+      "/api/chat",
+      { session_id: sessionId, role, content, advance_minutes: advanceMinutes },
+      (evt) => {
+        if (evt.type === "char_start") {
+          pendingBody = null;
+          pendingName = evt.character;
+        } else if (evt.type === "delta") {
+          if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character);
+          pendingBody.textContent += evt.text;
+          pendingBody.scrollIntoView({ block: "end" });
+        } else if (evt.type === "done") {
+          if (pendingBody) pendingBody.parentElement.remove();
+          for (const m of evt.messages || []) {
+            addMessage("assistant", m.content, m.timestamp_world, m.char_name);
+          }
+          $("world-time").textContent = formatTime(evt.world_time);
+        } else if (evt.type === "error") {
+          if (pendingBody) pendingBody.parentElement.remove();
+          pendingBody = null;
+          addMessage("narrator", `⚠️ ${evt.character ? `${evt.character} : ` : ""}${evt.message}`, null);
+        }
       }
-    });
+    );
   } catch (err) {
     addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
   } finally {
@@ -482,6 +552,7 @@ refresh().then(async () => {
   sessionId = saved;
   const rows = await res.json();
   messagesEl.innerHTML = "";
-  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world);
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name);
   $("session-status").textContent = `Session #${sessionId} restaurée`;
+  await loadParticipants();
 });

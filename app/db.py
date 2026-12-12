@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS characters (
     description TEXT NOT NULL DEFAULT '',
     personality TEXT NOT NULL DEFAULT '',
     current_location_id INTEGER REFERENCES locations(id),
-    home_location_id INTEGER REFERENCES locations(id)
+    home_location_id INTEGER REFERENCES locations(id),
+    is_user INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -32,7 +33,15 @@ CREATE TABLE IF NOT EXISTS messages (
     session_id INTEGER NOT NULL REFERENCES sessions(id),
     timestamp_world TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'narrator')),
-    content TEXT NOT NULL
+    content TEXT NOT NULL,
+    character_id INTEGER REFERENCES characters(id)
+);
+
+CREATE TABLE IF NOT EXISTS session_characters (
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    character_id INTEGER NOT NULL REFERENCES characters(id),
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, character_id)
 );
 
 CREATE TABLE IF NOT EXISTS world_state (
@@ -107,7 +116,11 @@ CREATE INDEX IF NOT EXISTS idx_interactions_time ON interactions(timestamp_world
 """
 
 MIGRATION_COLUMNS = {
-    "characters": {"home_location_id": "INTEGER REFERENCES locations(id)"},
+    "characters": {
+        "home_location_id": "INTEGER REFERENCES locations(id)",
+        "is_user": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "messages": {"character_id": "INTEGER REFERENCES characters(id)"},
     "sessions": {"last_extracted_id": "INTEGER NOT NULL DEFAULT 0"},
     "events": {
         "importance": "INTEGER NOT NULL DEFAULT 1",

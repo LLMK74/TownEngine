@@ -62,11 +62,13 @@ def test_full_chat_flow(tmp_path):
         events = parse_sse("".join(response.iter_text()))
 
     types = [event["type"] for event in events]
-    assert types == ["start", "delta", "delta", "done"]
+    assert types == ["start", "char_start", "delta", "delta", "done"]
     done = events[-1]
-    assert done["message"]["content"] == "Bonsoir !"
+    assert len(done["messages"]) == 1
+    assert done["messages"][0]["content"] == "Bonsoir !"
+    assert done["messages"][0]["char_name"]
     assert done["world_time"] == "2087-03-15T08:02"
-    assert done["message"]["timestamp_world"] == "2087-03-15T08:02"
+    assert done["messages"][0]["timestamp_world"] == "2087-03-15T08:00"
 
     assert llm.calls[0][0]["role"] == "system"
     assert llm.calls[0][-1] == {"role": "user", "content": "Salut !"}
@@ -124,4 +126,7 @@ def test_llm_error_is_surfaced(tmp_path):
         "POST", "/api/chat", json={"session_id": session_id, "role": "user", "content": "Salut"}
     ) as response:
         events = parse_sse("".join(response.iter_text()))
-    assert events[-1]["type"] == "error"
+    types = [event["type"] for event in events]
+    assert "error" in types
+    assert types[-1] == "done"
+    assert events[-1]["messages"] == []

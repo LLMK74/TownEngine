@@ -63,8 +63,8 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
     if session is None:
         raise ValueError("Session inconnue")
     rows = conn.execute(
-        "SELECT id, timestamp_world, role, content FROM messages "
-        "WHERE session_id = ? AND id > ? ORDER BY id",
+        "SELECT m.id, m.timestamp_world, m.role, m.content, m.character_id FROM messages m "
+        "WHERE m.session_id = ? AND m.id > ? ORDER BY m.id",
         (session_id, session["last_extracted_id"]),
     ).fetchall()
     if not rows:
@@ -74,6 +74,11 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         row["name"].lower(): row["id"]
         for row in conn.execute("SELECT id, name FROM characters").fetchall()
     }
+    persona = conn.execute(
+        "SELECT c.name FROM session_characters sc JOIN characters c ON c.id = sc.character_id "
+        "WHERE sc.session_id = ? AND c.is_user = 1 LIMIT 1",
+        (session_id,),
+    ).fetchone()
     roster = ", ".join(name.title() for name in characters)
     locations = {
         row["name"].lower(): row["id"]
@@ -86,9 +91,20 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
             author = "Narration"
         elif row["role"] == "assistant":
             author = next(
-                (name.title() for name, cid in characters.items() if cid == session["character_id"]),
-                "Personnage",
+                (name.title() for name, cid in characters.items() if cid == row["character_id"]),
+                None,
             )
+            if author is None:
+                author = next(
+                    (
+                        name.title()
+                        for name, cid in characters.items()
+                        if cid == session["character_id"]
+                    ),
+                    "Personnage",
+                )
+        elif persona is not None:
+            author = persona["name"].title()
         else:
             author = "Utilisateur"
         lines.append(f"[{row['timestamp_world']}] {author} : {row['content']}")
