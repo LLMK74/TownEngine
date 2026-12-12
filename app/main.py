@@ -121,6 +121,10 @@ class WorldOpenIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
+class RulesIn(BaseModel):
+    content: str = Field(max_length=20000)
+
+
 def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     app = FastAPI(title="TownEngine")
     worlds_dir = config.base_dir / "data" / "worlds"
@@ -133,6 +137,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         nonlocal conn, clock
         conn = connect(path)
         init_world_state(conn, config.world_start_time)
+        if conn.execute("SELECT 1 FROM world_rules WHERE id = 1").fetchone() is None:
+            try:
+                legacy = config.world_rules_file.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                legacy = ""
+            conn.execute("INSERT INTO world_rules (id, content) VALUES (1, ?)", (legacy,))
+            conn.commit()
         clock = Clock(conn)
         app.state.conn = conn
         app.state.clock = clock
@@ -143,10 +154,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     app.state.llm = llm or LLMClient(config.llm_url, config.llm_model)
 
     def world_rules() -> str:
-        try:
-            return config.world_rules_file.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return ""
+        row = conn.execute("SELECT content FROM world_rules WHERE id = 1").fetchone()
+        return row["content"] if row else ""
 
     @app.get("/api/state")
     async def state():
@@ -721,6 +730,20 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         reg["current"] = payload.name
         save_registry(worlds_file, reg)
         return {"name": payload.name, "world_time": clock.now().isoformat(timespec="minutes")}
+
+    @app.get("/api/rules")
+    async def get_rules():
+        return {"content": world_rules()}
+
+    @app.post("/api/rules")
+    async def set_rules(payload: RulesIn):
+        conn.execute(
+            "INSERT INTO world_rules (id, content) VALUES (1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET content = excluded.content",
+            (payload.content,),
+        )
+        conn.commit()
+        return {"content": payload.content}
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
