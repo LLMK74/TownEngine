@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=19">
+  <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body>
   <main class="layout">
@@ -121,7 +121,9 @@
       <div id="char-detail" class="char-detail hidden">
         <div class="detail-header">
           <button type="button" id="detail-back" class="secondary">← Retour au chat</button>
+          <span id="detail-avatar" class="detail-avatar" title="Glissez un PNG ici pour définir l'image"></span>
           <h2 id="detail-name"></h2>
+          <button type="button" id="detail-avatar-remove" class="secondary hidden">Retirer l'image</button>
         </div>
         <p class="muted" id="detail-location"></p>
         <div class="detail-columns">
@@ -159,6 +161,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=19"></script>
+  <script src="/app.js?v=20"></script>
 </body>
 </html>

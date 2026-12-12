@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -117,6 +117,21 @@ class WorldIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
+AVATAR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_SIGNATURES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"RIFF", "image/webp"),
+)
+
+
+def detect_image_mime(data: bytes) -> str | None:
+    for signature, mime in AVATAR_SIGNATURES:
+        if data.startswith(signature):
+            return mime
+    return None
+
+
 class WorldOpenIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
@@ -161,13 +176,20 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     @app.get("/api/state")
     async def state():
         characters = conn.execute(
-            "SELECT c.*, l.name AS location_name FROM characters c "
+            "SELECT c.id, c.name, c.description, c.personality, c.current_location_id, "
+            "c.home_location_id, c.is_user, c.avatar IS NOT NULL AS has_avatar, "
+            "l.name AS location_name FROM characters c "
             "LEFT JOIN locations l ON l.id = c.current_location_id ORDER BY c.id"
         ).fetchall()
+        character_dicts = []
+        for row in characters:
+            entry = dict(row)
+            entry["has_avatar"] = bool(entry["has_avatar"])
+            character_dicts.append(entry)
         return {
             "world_time": clock.now().isoformat(timespec="minutes"),
             "world": app.state.world_name,
-            "characters": [dict(row) for row in characters],
+            "characters": character_dicts,
             "llm_url": config.llm_url,
         }
 
@@ -198,6 +220,48 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
         conn.commit()
         return {"id": cursor.lastrowid}
+
+    @app.get("/api/characters/{character_id}/avatar")
+    async def get_avatar(character_id: int):
+        row = conn.execute(
+            "SELECT avatar, avatar_mime FROM characters WHERE id = ?", (character_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Personnage inconnu")
+        if row["avatar"] is None:
+            raise HTTPException(404, "Pas d'image")
+        mime = row["avatar_mime"] or "image/png"
+        return Response(content=row["avatar"], media_type=mime)
+
+    @app.post("/api/characters/{character_id}/avatar")
+    async def set_avatar(character_id: int, request: Request):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        data = await request.body()
+        if not data:
+            raise HTTPException(400, "Fichier vide")
+        if len(data) > AVATAR_MAX_BYTES:
+            raise HTTPException(413, "Image trop volumineuse (5 Mo max)")
+        mime = detect_image_mime(data)
+        if mime is None:
+            raise HTTPException(400, "Format non support\u00e9 : PNG attendu")
+        conn.execute(
+            "UPDATE characters SET avatar = ?, avatar_mime = ? WHERE id = ?",
+            (data, mime, character_id),
+        )
+        conn.commit()
+        return {"ok": True}
+
+    @app.delete("/api/characters/{character_id}/avatar")
+    async def delete_avatar(character_id: int):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        conn.execute(
+            "UPDATE characters SET avatar = NULL, avatar_mime = NULL WHERE id = ?",
+            (character_id,),
+        )
+        conn.commit()
+        return {"ok": True}
 
     @app.post("/api/characters/generate")
     async def generate_character(payload: CharacterGenIn):
@@ -311,7 +375,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
             raise HTTPException(404, "Session inconnue")
         rows = conn.execute(
-            "SELECT m.id, m.timestamp_world, m.role, m.content, c.name AS char_name "
+            "SELECT m.id, m.timestamp_world, m.role, m.content, c.id AS char_id, c.name AS char_name "
             "FROM messages m LEFT JOIN characters c ON c.id = m.character_id "
             "WHERE m.session_id = ? ORDER BY m.id",
             (session_id,),
@@ -646,6 +710,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                         "timestamp_world": clock.now().isoformat(timespec="minutes"),
                         "role": "assistant",
                         "content": content,
+                        "char_id": responder["id"],
                         "char_name": responder["name"],
                     }
                 )
