@@ -64,6 +64,22 @@ def test_patch_location_parent_cycle_rejected(tmp_path):
     assert "boucle" in response.json()["detail"]
 
 
+def test_patch_character_sets_persona_exclusively(tmp_path):
+    client = make_client(tmp_path)
+    jay = client.post("/api/characters", json={"name": "Jay", "is_user": True}).json()["id"]
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    response = client.patch(f"/api/characters/{mira}", json={"is_user": True})
+    assert response.status_code == 200
+    flags = {c["name"]: c["is_user"] for c in client.get("/api/state").json()["characters"]}
+    assert flags["Mira"]
+    assert not flags["Jay"]
+    response = client.patch(f"/api/characters/{mira}", json={"is_user": False})
+    assert response.status_code == 200
+    flags = {c["name"]: c["is_user"] for c in client.get("/api/state").json()["characters"]}
+    assert not flags["Mira"]
+    assert not flags["Jay"]
+
+
 def test_delete_clean_character_cascades_config(tmp_path):
     client = make_client(tmp_path)
     character_id = client.post("/api/characters", json={"name": "Mira"}).json()["id"]

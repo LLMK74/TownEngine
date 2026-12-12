@@ -55,6 +55,7 @@ class CharacterUpdate(BaseModel):
     description: str | None = None
     personality: str | None = None
     home_location_id: int | None = None
+    is_user: bool | None = None
 
 
 class SessionIn(BaseModel):
@@ -286,6 +287,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         for column, value in updates.items():
             if value is not None:
                 conn.execute(f"UPDATE characters SET {column} = ? WHERE id = ?", (value, character_id))
+        if payload.is_user is not None:
+            if payload.is_user:
+                conn.execute("UPDATE characters SET is_user = 0 WHERE id != ?", (character_id,))
+            conn.execute(
+                "UPDATE characters SET is_user = ? WHERE id = ?",
+                (1 if payload.is_user else 0, character_id),
+            )
         conn.commit()
         return {"ok": True}
 
