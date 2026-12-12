@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const messagesEl = $("messages");
 let sessionId = null;
+let worldName = null;
 let locations = [];
 let selectedCharacterId = null;
 const DAY_LABELS = ["L", "M", "M", "J", "V", "S", "D"];
@@ -39,6 +40,7 @@ async function loadState() {
   const res = await fetch("/api/state");
   const state = await res.json();
   $("world-time").textContent = formatTime(state.world_time);
+  worldName = state.world;
   $("world-name").textContent = state.world ? `Monde : ${state.world}` : "";
   $("llm-url").textContent = `LLM : ${state.llm_url}`;
   const list = $("characters");
@@ -101,90 +103,6 @@ function switchView(name) {
 
 document.querySelectorAll(".panel-tabs button").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
-});
-
-async function loadWorlds() {
-  const res = await fetch("/api/worlds");
-  const data = await res.json();
-  const list = $("world-list");
-  list.innerHTML = "";
-  for (const w of data.worlds) {
-    const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent = w.name;
-    if (w.name === data.current) name.classList.add("current");
-    const time = document.createElement("span");
-    time.className = "loc";
-    time.textContent = w.world_time ? formatTime(w.world_time) : "vide";
-    const btn = document.createElement("button");
-    btn.textContent = w.name === data.current ? "Ouvert" : "Ouvrir";
-    btn.disabled = w.name === data.current;
-    btn.addEventListener("click", () => switchWorld("/api/worlds/open", { name: w.name }));
-    li.append(name, time, btn);
-    list.appendChild(li);
-  }
-}
-
-async function switchWorld(url, body) {
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      $("session-status").textContent = `⚠️ Monde : ${data.detail || res.statusText}`;
-      return;
-    }
-    sessionId = null;
-    localStorage.removeItem("townengine_session");
-    messagesEl.innerHTML = "";
-    $("session-status").textContent = `Monde « ${data.name} » ouvert.`;
-    $("world-screen").classList.add("hidden");
-    await refresh();
-    loadRules();
-  } catch (err) {
-    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
-  }
-}
-
-async function loadRules() {
-  const res = await fetch("/api/rules");
-  const data = await res.json();
-  $("world-rules").value = data.content || "";
-  $("rules-status").textContent = "";
-}
-
-$("rules-save").addEventListener("click", async () => {
-  try {
-    const res = await fetch("/api/rules", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: $("world-rules").value }),
-    });
-    if (!res.ok) {
-      $("rules-status").textContent = `⚠️ ${res.statusText}`;
-      return;
-    }
-    $("rules-status").textContent = "Règles enregistrées.";
-  } catch (err) {
-    $("rules-status").textContent = `⚠️ Erreur réseau : ${err}`;
-  }
-});
-
-$("worlds-btn").addEventListener("click", () => {
-  $("world-screen").classList.remove("hidden");
-  loadWorlds();
-  loadRules();
-});
-
-$("world-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const name = $("world-name-input").value.trim();
-  if (!name) return;
-  $("world-name-input").value = "";
-  await switchWorld("/api/worlds", { name });
 });
 
 $("goto-session-btn").addEventListener("click", () => switchView("session"));
@@ -648,6 +566,7 @@ async function startSession() {
   const data = await res.json();
   sessionId = data.id;
   localStorage.setItem("townengine_session", String(sessionId));
+  localStorage.setItem("townengine_world", worldName || "");
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
   await loadParticipants();
@@ -808,7 +727,11 @@ $("content").addEventListener("keydown", (event) => {
 
 refresh().then(async () => {
   const saved = Number(localStorage.getItem("townengine_session"));
-  if (!saved) return;
+  const savedWorld = localStorage.getItem("townengine_world");
+  if (!saved || (savedWorld && worldName && savedWorld !== worldName)) {
+    localStorage.removeItem("townengine_session");
+    return;
+  }
   const res = await fetch(`/api/sessions/${saved}/messages`);
   if (!res.ok) {
     localStorage.removeItem("townengine_session");

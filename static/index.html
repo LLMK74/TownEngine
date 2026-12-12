@@ -4,33 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=18">
+  <link rel="stylesheet" href="/style.css?v=19">
 </head>
 <body>
-  <div id="world-screen" class="world-screen hidden">
-    <div class="world-box">
-      <h2>Mondes</h2>
-      <ul id="world-list" class="world-list"></ul>
-      <form id="world-form" class="char-form">
-        <h3>Nouveau monde</h3>
-        <input id="world-name-input" placeholder="Nom du monde" required>
-        <button type="submit">Créer et ouvrir</button>
-      </form>
-      <div class="rules-editor">
-        <h3>Règles du monde</h3>
-        <textarea id="world-rules" rows="6" placeholder="Règles courtes du monde (magie, technologie, ton…) — propres à chaque monde"></textarea>
-        <button type="button" id="rules-save" class="secondary">Enregistrer les règles</button>
-        <p id="rules-status" class="muted"></p>
-      </div>
-    </div>
-  </div>
   <main class="layout">
     <aside class="side-panel">
       <h2>Horloge du monde</h2>
       <p id="world-time" class="world-time">—</p>
       <div class="world-row">
         <span id="world-name" class="muted"></span>
-        <button type="button" id="worlds-btn" class="secondary">🌐 Mondes</button>
+        <a href="/worlds.html" class="secondary worlds-link">🌐 Mondes</a>
       </div>
       <div class="time-controls">
         <button data-minutes="15">+15 min</button>
@@ -176,6 +159,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=18"></script>
+  <script src="/app.js?v=19"></script>
 </body>
 </html>
