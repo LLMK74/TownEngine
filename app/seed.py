@@ -16,22 +16,31 @@ def main() -> None:
         "INSERT INTO locations (name, parent_id, description) VALUES (?, NULL, ?)",
         ("Quartier des Lilas", "Quartier résidentiel et commerçant, pavés, cafés de niche."),
     ).lastrowid
-    conn.execute(
+    bar = conn.execute(
         "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
         ("Bar Le Zinc", quartier, "Bar fumé et bondé le vendredi soir, comptoir en chêne, jukebox."),
-    )
+    ).lastrowid
     conn.execute(
         "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
         ("Bibliothèque municipale", quartier, "Silence, boiseries, une bibliothécaire qui connaît tout le monde."),
     )
-    conn.execute(
+    mira = conn.execute(
         "INSERT INTO characters (name, description, personality, current_location_id) VALUES (?, ?, ?, ?)",
         (
             "Mira",
             "Serveuse au Bar Le Zinc, vingt-huit ans, ancienne étudiante en histoire.",
             "Franc-parler, curieuse, un ton ironique mais bienveillant.",
-            quartier,
+            bar,
         ),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO schedules (character_id, days, start_time, end_time, location_id, activity) "
+        "VALUES (?, '1,2,3,4,5', '10:00', '18:00', ?, 'sert derrière le comptoir')",
+        (mira, bar),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time, note) VALUES (?, ?, ?, ?)",
+        (mira, bar, config.world_start_time, "sert derrière le comptoir"),
     )
     conn.commit()
     print(f"Base initialisée : {config.db_path}")

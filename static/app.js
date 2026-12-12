@@ -1,6 +1,9 @@
 const $ = (id) => document.getElementById(id);
 const messagesEl = $("messages");
 let sessionId = null;
+let locations = [];
+let selectedCharacterId = null;
+const DAY_LABELS = ["L", "M", "M", "J", "V", "S", "D"];
 
 function formatTime(iso) {
   if (!iso) return "";
@@ -22,6 +25,10 @@ function addMessage(role, content, timestamp) {
   return body;
 }
 
+async function refresh() {
+  await Promise.all([loadState(), loadLocations(), loadEvents()]);
+}
+
 async function loadState() {
   const res = await fetch("/api/state");
   const state = await res.json();
@@ -29,15 +36,27 @@ async function loadState() {
   $("llm-url").textContent = `LLM : ${state.llm_url}`;
   const list = $("characters");
   const select = $("character-select");
+  const locSelect = $("char-location");
   list.innerHTML = "";
   select.innerHTML = "";
+  locSelect.innerHTML = '<option value="">Sans lieu</option>';
+  for (const l of locations) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.name;
+    locSelect.appendChild(opt);
+  }
   for (const c of state.characters) {
     const li = document.createElement("li");
-    li.textContent = c.name;
+    li.className = "character-item";
+    const name = document.createElement("span");
+    name.textContent = c.name;
     const loc = document.createElement("span");
     loc.className = "loc";
     loc.textContent = c.location_name || "lieu inconnu";
-    li.appendChild(loc);
+    li.append(name, loc);
+    li.addEventListener("click", () => selectCharacter(c.id, c.name));
+    if (c.id === selectedCharacterId) li.classList.add("selected");
     list.appendChild(li);
     const opt = document.createElement("option");
     opt.value = c.id;
@@ -45,6 +64,225 @@ async function loadState() {
     select.appendChild(opt);
   }
 }
+
+function selectCharacter(id, name) {
+  selectedCharacterId = id;
+  $("schedule-editor").classList.remove("hidden");
+  $("schedule-title").textContent = `Emploi du temps — ${name}`;
+  loadState().then(loadSchedules);
+}
+
+async function loadLocations() {
+  const res = await fetch("/api/locations");
+  locations = await res.json();
+  renderLocationTree();
+  fillParentSelects();
+}
+
+function fillParentSelects() {
+  for (const [selectId, withRoot] of [["loc-parent", true], ["sched-location", false], ["ov-location", false]]) {
+    const select = $(selectId);
+    const previous = select.value;
+    select.innerHTML = withRoot ? '<option value="">Racine</option>' : '<option value="">—</option>';
+    for (const l of locations) {
+      const opt = document.createElement("option");
+      opt.value = l.id;
+      opt.textContent = l.name;
+      select.appendChild(opt);
+    }
+    if (previous) select.value = previous;
+  }
+}
+
+function renderLocationTree() {
+  const container = $("location-tree");
+  container.innerHTML = "";
+  const children = {};
+  for (const l of locations) {
+    const key = l.parent_id ?? 0;
+    (children[key] ||= []).push(l);
+  }
+  function walk(parentId, depth) {
+    for (const l of children[parentId] || []) {
+      const row = document.createElement("div");
+      row.className = "loc-row";
+      row.style.paddingLeft = `${depth * 14}px`;
+      const name = document.createElement("span");
+      name.textContent = l.name;
+      name.title = l.description || "";
+      row.appendChild(name);
+      const actions = document.createElement("span");
+      actions.className = "loc-actions";
+      const addBtn = document.createElement("button");
+      addBtn.textContent = "+";
+      addBtn.title = "Définir plus précisément (sous-lieu)";
+      addBtn.addEventListener("click", () => {
+        $("loc-name").value = "";
+        $("loc-desc").value = "";
+        $("loc-parent").value = l.id;
+        $("loc-name").focus();
+      });
+      actions.appendChild(addBtn);
+      row.appendChild(actions);
+      container.appendChild(row);
+      walk(l.id, depth + 1);
+    }
+  }
+  walk(0, 0);
+}
+
+async function loadSchedules() {
+  if (!selectedCharacterId) return;
+  const res = await fetch(`/api/characters/${selectedCharacterId}/schedules`);
+  const data = await res.json();
+  const list = $("schedule-list");
+  list.innerHTML = "";
+  for (const rule of data.schedules) {
+    const li = document.createElement("li");
+    const loc = locations.find((l) => l.id === rule.location_id);
+    li.textContent = `${formatDays(rule.days)} ${rule.start_time}–${rule.end_time} : ${loc ? loc.name : "—"}${rule.activity ? ` (${rule.activity})` : ""}`;
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.addEventListener("click", async () => {
+      await fetch(`/api/schedules/${rule.id}`, { method: "DELETE" });
+      loadSchedules();
+    });
+    li.appendChild(del);
+    list.appendChild(li);
+  }
+  for (const ov of data.overrides) {
+    const li = document.createElement("li");
+    li.className = "override";
+    const loc = locations.find((l) => l.id === ov.location_id);
+    li.textContent = `⚠ ${ov.date_start} → ${ov.date_end} : ${ov.reason || loc?.name || "absence"}`;
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.addEventListener("click", async () => {
+      await fetch(`/api/overrides/${ov.id}`, { method: "DELETE" });
+      loadSchedules();
+    });
+    li.appendChild(del);
+    list.appendChild(li);
+  }
+}
+
+function formatDays(days) {
+  const nums = days.split(",").map(Number).sort();
+  const names = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+  if (nums.join() === "1,2,3,4,5") return "lun–ven";
+  if (nums.join() === "1,2,3,4,5,6,7") return "tous les jours";
+  if (nums.join() === "6,7") return "week-end";
+  return nums.map((n) => names[n - 1]).join(", ");
+}
+
+const daysRow = $("days-row");
+DAY_LABELS.forEach((label, index) => {
+  const check = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.value = index + 1;
+  input.checked = index < 5;
+  check.appendChild(input);
+  check.appendChild(document.createTextNode(label));
+  daysRow.appendChild(check);
+});
+
+$("schedule-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedCharacterId) return;
+  const days = [...daysRow.querySelectorAll("input:checked")].map((i) => i.value).join(",");
+  if (!days) return;
+  await fetch(`/api/characters/${selectedCharacterId}/schedules`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      days,
+      start_time: $("sched-start").value,
+      end_time: $("sched-end").value,
+      location_id: $("sched-location").value || null,
+      activity: $("sched-activity").value,
+    }),
+  });
+  $("sched-activity").value = "";
+  loadSchedules();
+});
+
+$("override-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedCharacterId) return;
+  await fetch(`/api/characters/${selectedCharacterId}/overrides`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      date_start: $("ov-start").value,
+      date_end: $("ov-end").value,
+      location_id: $("ov-location").value || null,
+      reason: $("ov-reason").value,
+    }),
+  });
+  $("ov-reason").value = "";
+  loadSchedules();
+});
+
+$("char-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await fetch("/api/characters", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: $("char-name").value,
+      description: $("char-desc").value,
+      personality: $("char-personality").value,
+      location_id: $("char-location").value || null,
+    }),
+  });
+  $("char-name").value = "";
+  $("char-desc").value = "";
+  $("char-personality").value = "";
+  await refresh();
+});
+
+$("location-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await fetch("/api/locations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: $("loc-name").value,
+      parent_id: $("loc-parent").value || null,
+      description: $("loc-desc").value,
+    }),
+  });
+  $("loc-name").value = "";
+  $("loc-desc").value = "";
+  await refresh();
+});
+
+async function loadEvents() {
+  const res = await fetch("/api/events?limit=20");
+  const rows = await res.json();
+  const list = $("events");
+  list.innerHTML = "";
+  for (const e of rows) {
+    const li = document.createElement("li");
+    const period = e.time_end ? `${formatTime(e.timestamp_world)} → ${formatTime(e.time_end)}` : formatTime(e.timestamp_world);
+    li.textContent = `${period} — ${e.summary}`;
+    list.appendChild(li);
+  }
+}
+
+async function advance(minutes) {
+  await fetch("/api/time/advance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ minutes }),
+  });
+  await refresh();
+}
+
+document.querySelectorAll(".time-controls button").forEach((btn) => {
+  btn.addEventListener("click", () => advance(Number(btn.dataset.minutes)));
+});
 
 async function loadMessages() {
   if (!sessionId) return;
@@ -73,23 +311,6 @@ async function startSession() {
 
 $("new-session-btn").addEventListener("click", startSession);
 
-$("char-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  await fetch("/api/characters", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: $("char-name").value,
-      description: $("char-desc").value,
-      personality: $("char-personality").value,
-    }),
-  });
-  $("char-name").value = "";
-  $("char-desc").value = "";
-  $("char-personality").value = "";
-  await loadState();
-});
-
 function sseChunk(buffer) {
   const events = [];
   for (const part of buffer.split("\n\n")) {
@@ -97,6 +318,27 @@ function sseChunk(buffer) {
     if (line.startsWith("data:")) events.push(JSON.parse(line.slice(5).trim()));
   }
   return events;
+}
+
+async function streamSSE(url, body, onEvent) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const idx = buffer.lastIndexOf("\n\n");
+    if (idx === -1) continue;
+    const ready = buffer.slice(0, idx + 2);
+    buffer = buffer.slice(idx + 2);
+    for (const evt of sseChunk(ready)) onEvent(evt);
+  }
 }
 
 $("chat-form").addEventListener("submit", async (event) => {
@@ -114,41 +356,57 @@ $("chat-form").addEventListener("submit", async (event) => {
   let pendingBody = null;
 
   try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, role, content }),
-    });
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const idx = buffer.lastIndexOf("\n\n");
-      if (idx === -1) continue;
-      const ready = buffer.slice(0, idx + 2);
-      buffer = buffer.slice(idx + 2);
-      for (const evt of sseChunk(ready)) {
-        if (evt.type === "delta") {
-          if (!pendingBody) pendingBody = addMessage("assistant", "", null);
-          pendingBody.textContent += evt.text;
-          pendingBody.scrollIntoView({ block: "end" });
-        } else if (evt.type === "done") {
-          if (pendingBody) pendingBody.parentElement.remove();
-          addMessage("assistant", evt.message.content, evt.message.timestamp_world);
-          $("world-time").textContent = formatTime(evt.world_time);
-        } else if (evt.type === "error") {
-          if (pendingBody) pendingBody.parentElement.remove();
-          addMessage("narrator", `⚠️ ${evt.message}`, null);
-        }
+    await streamSSE("/api/chat", { session_id: sessionId, role, content }, (evt) => {
+      if (evt.type === "delta") {
+        if (!pendingBody) pendingBody = addMessage("assistant", "", null);
+        pendingBody.textContent += evt.text;
+        pendingBody.scrollIntoView({ block: "end" });
+      } else if (evt.type === "done") {
+        if (pendingBody) pendingBody.parentElement.remove();
+        addMessage("assistant", evt.message.content, evt.message.timestamp_world);
+        $("world-time").textContent = formatTime(evt.world_time);
+      } else if (evt.type === "error") {
+        if (pendingBody) pendingBody.parentElement.remove();
+        addMessage("narrator", `⚠️ ${evt.message}`, null);
       }
-    }
+    });
   } catch (err) {
     addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
   } finally {
     $("send-btn").disabled = false;
+  }
+});
+
+$("skip-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!sessionId) {
+    $("session-status").textContent = "Ouvrez une session d'abord.";
+    return;
+  }
+  const minutes = Number($("skip-minutes").value);
+  if (!minutes) return;
+  $("skip-btn").disabled = true;
+  let pendingBody = null;
+  try {
+    await streamSSE("/api/skip/local", { session_id: sessionId, minutes }, (evt) => {
+      if (evt.type === "delta") {
+        if (!pendingBody) pendingBody = addMessage("narrator", "", null);
+        pendingBody.textContent += evt.text;
+        pendingBody.scrollIntoView({ block: "end" });
+      } else if (evt.type === "done") {
+        if (pendingBody) pendingBody.parentElement.remove();
+        addMessage("narrator", evt.message.content, evt.message.timestamp_world);
+        $("world-time").textContent = formatTime(evt.world_time);
+      } else if (evt.type === "error") {
+        if (pendingBody) pendingBody.parentElement.remove();
+        addMessage("narrator", `⚠️ ${evt.message}`, null);
+      }
+    });
+    await refresh();
+  } catch (err) {
+    addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
+  } finally {
+    $("skip-btn").disabled = false;
   }
 });
 
@@ -159,4 +417,6 @@ $("content").addEventListener("keydown", (event) => {
   }
 });
 
-loadState();
+refresh().then(() => {
+  if (locations.length === 0) return;
+});
