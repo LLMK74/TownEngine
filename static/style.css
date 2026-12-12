@@ -168,10 +168,6 @@ textarea, input, select, button {
   width: 70px;
 }
 
-#character-select[multiple] {
-  min-height: 84px;
-}
-
 
 .panel-tabs {
   display: flex;
@@ -201,12 +197,26 @@ textarea, input, select, button {
   overflow-y: auto;
 }
 
-#scene-active .session-row {
+#session-active .session-row {
   margin-top: 8px;
 }
 
-#scene-empty {
+#session-picker {
   margin-bottom: 8px;
+}
+
+#session-picker .character-item {
+  padding: .3rem .25rem;
+}
+
+#new-session-btn {
+  width: 100%;
+  margin-top: 8px;
+}
+
+#session-close-btn {
+  width: 100%;
+  margin-top: 8px;
 }
 
 .character-item .member-remove {

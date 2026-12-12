@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=20">
+  <link rel="stylesheet" href="/style.css?v=21">
 </head>
 <body>
   <main class="layout">
@@ -27,19 +27,21 @@
       <label class="skip-global-row"><input id="skip-global" type="checkbox"> Monde entier (journal + rencontres + mutations)</label>
 
       <nav class="panel-tabs">
-        <button data-view="scene" class="active">Scène</button>
+        <button data-view="session" class="active">Session</button>
         <button data-view="locations">Lieux</button>
         <button data-view="characters">Personnages</button>
         <button data-view="journal">Journal</button>
-        <button data-view="session">Session</button>
       </nav>
 
-      <div id="view-scene" class="panel-view">
-        <div id="scene-empty">
-          <p class="muted">Aucune discussion en cours.</p>
-          <button type="button" class="secondary" id="goto-session-btn">Ouvrir une session</button>
+      <div id="view-session" class="panel-view">
+        <div id="session-new">
+          <h3>Nouvelle session</h3>
+          <ul id="session-picker" class="characters"></ul>
+          <label class="muted" for="session-location">Lieu de la scène (optionnel)</label>
+          <select id="session-location"></select>
+          <button id="new-session-btn">Ouvrir la session</button>
         </div>
-        <div id="scene-active" class="hidden">
+        <div id="session-active" class="hidden">
           <h2>Participants</h2>
           <p class="muted" id="scene-location"></p>
           <ul id="scene-members" class="characters"></ul>
@@ -47,12 +49,14 @@
             <select id="add-participant-select"></select>
             <button id="add-participant-btn" class="secondary">Ajouter</button>
           </div>
+          <div class="session-row">
+            <button id="extract-btn" class="secondary">Extraire les faits</button>
+            <button id="mutate-btn" class="secondary">🔧 Mutation…</button>
+          </div>
+          <button id="session-close-btn" class="secondary">Nouvelle session…</button>
         </div>
-        <div class="session-row">
-          <button id="extract-btn" class="secondary">Extraire les faits</button>
-          <button id="mutate-btn" class="secondary">🔧 Mutation…</button>
-        </div>
-        <p id="session-status" class="muted">Aucune session</p>
+        <p id="session-status" class="muted"></p>
+        <p class="muted" id="llm-url"></p>
       </div>
 
       <div id="view-locations" class="panel-view hidden">
@@ -90,16 +94,6 @@
         <ul id="events" class="events"></ul>
       </div>
 
-      <div id="view-session" class="panel-view hidden">
-        <div class="session-row">
-          <select id="character-select" multiple title="Ctrl+clic pour plusieurs personnages"></select>
-          <button id="new-session-btn">Nouvelle session</button>
-        </div>
-        <label class="muted" for="session-location">Lieu de la scène (optionnel)</label>
-        <select id="session-location"></select>
-        <p class="muted" id="scene-info"></p>
-        <p class="muted" id="llm-url"></p>
-      </div>
     </aside>
 
     <section class="chat-panel">
@@ -161,6 +155,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=20"></script>
+  <script src="/app.js?v=21"></script>
 </body>
 </html>

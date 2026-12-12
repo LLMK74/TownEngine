@@ -52,10 +52,8 @@ async function loadState() {
   $("world-name").textContent = state.world ? `Monde : ${state.world}` : "";
   $("llm-url").textContent = `LLM : ${state.llm_url}`;
   const list = $("characters");
-  const select = $("character-select");
   const homeSelect = $("char-home");
   list.innerHTML = "";
-  select.innerHTML = "";
   homeSelect.innerHTML = '<option value="">Domicile (recommandé)</option>';
   for (const l of locations) {
     const opt = document.createElement("option");
@@ -64,8 +62,8 @@ async function loadState() {
     homeSelect.appendChild(opt);
   }
   avatarState.clear();
+  worldCharacters = state.characters;
   for (const c of state.characters) avatarState.set(c.id, Boolean(c.has_avatar));
-  const npcs = state.characters.filter((c) => !c.is_user);
   for (const c of state.characters) {
     const li = document.createElement("li");
     li.className = "character-item";
@@ -86,14 +84,39 @@ async function loadState() {
     if (c.id === selectedCharacterId) li.classList.add("selected");
     list.appendChild(li);
   }
-  select.innerHTML = "";
-  for (const c of npcs) {
-    const opt = document.createElement("option");
-    opt.value = c.id;
-    opt.textContent = c.name;
-    select.appendChild(opt);
-  }
+  renderSessionPicker();
   updateParticipantSelect(state.characters);
+}
+
+let worldCharacters = [];
+const pickerSelection = new Set();
+
+function renderSessionPicker() {
+  const picker = $("session-picker");
+  picker.innerHTML = "";
+  for (const c of worldCharacters) {
+    const li = document.createElement("li");
+    li.className = "character-item";
+    if (pickerSelection.has(c.id)) li.classList.add("selected");
+    const left = document.createElement("span");
+    left.className = "character-main";
+    left.append(makeAvatar(c));
+    const name = document.createElement("span");
+    const tone = locationTone(c.current_location_id);
+    if (tone) name.classList.add(tone);
+    name.textContent = c.is_user ? `${c.name} (toi)` : c.name;
+    left.appendChild(name);
+    const loc = document.createElement("span");
+    loc.className = "loc";
+    loc.textContent = c.location_name || "lieu inconnu";
+    li.append(left, loc);
+    li.addEventListener("click", () => {
+      if (pickerSelection.has(c.id)) pickerSelection.delete(c.id);
+      else pickerSelection.add(c.id);
+      li.classList.toggle("selected");
+    });
+    picker.appendChild(li);
+  }
 }
 
 let sceneMembers = [];
@@ -146,9 +169,10 @@ function enableAvatarDrop(el, getCharacterId, onAssigned) {
 }
 
 function locationTone(locId) {
-  if (sceneLocationId == null || locId == null) return "";
-  if (locId === sceneLocationId) return "here";
-  const ref = locations.find((l) => l.id === sceneLocationId);
+  const refId = sessionId ? sceneLocationId : Number($("session-location")?.value) || null;
+  if (refId == null || locId == null) return "";
+  if (locId === refId) return "here";
+  const ref = locations.find((l) => l.id === refId);
   if (ref && ref.parent_id === locId) return "near";
   return "";
 }
@@ -166,7 +190,7 @@ document.querySelectorAll(".panel-tabs button").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
 
-$("goto-session-btn").addEventListener("click", () => switchView("session"));
+$("session-location").addEventListener("change", renderSessionPicker);
 
 function updateParticipantSelect(characters) {
   const addSelect = $("add-participant-select");
@@ -191,24 +215,22 @@ async function loadParticipants() {
   if (!sessionId) {
     sceneMembers = [];
     sceneLocationId = null;
-    $("scene-info").textContent = "";
     $("scene-location").textContent = "";
-    $("scene-empty").classList.remove("hidden");
-    $("scene-active").classList.add("hidden");
+    $("session-new").classList.remove("hidden");
+    $("session-active").classList.add("hidden");
     updateParticipantSelect([]);
     return;
   }
   const res = await fetch(`/api/sessions/${sessionId}/characters`);
   if (!res.ok) return;
   sceneMembers = await res.json();
-  $("scene-info").textContent = `Scène : ${sceneMembers.map((m) => m.name).join(", ")}`;
   const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
   sceneLocationId = session.location_id;
   $("scene-location").textContent = session.location_name
     ? `Lieu : ${session.location_name}`
     : "";
-  $("scene-empty").classList.toggle("hidden", sceneMembers.length > 0);
-  $("scene-active").classList.toggle("hidden", sceneMembers.length === 0);
+  $("session-new").classList.add("hidden");
+  $("session-active").classList.remove("hidden");
   const state = await (await fetch("/api/state")).json();
   const byId = Object.fromEntries(state.characters.map((c) => [c.id, c]));
   const list = $("scene-members");
@@ -620,9 +642,9 @@ async function loadMessages() {
 }
 
 async function startSession() {
-  const ids = [...$("character-select").selectedOptions].map((o) => Number(o.value));
+  const ids = [...pickerSelection];
   if (ids.length === 0) {
-    $("session-status").textContent = "Sélectionnez au moins un personnage (Ctrl+clic pour plusieurs).";
+    $("session-status").textContent = "Sélectionne au moins un personnage.";
     return;
   }
   const res = await fetch("/api/sessions", {
@@ -633,14 +655,20 @@ async function startSession() {
       location_id: $("session-location").value ? Number($("session-location").value) : null,
     }),
   });
+  if (!res.ok) {
+    const detail = (await res.json()).detail || res.statusText;
+    $("session-status").textContent = `⚠️ Session : ${detail}`;
+    return;
+  }
   const data = await res.json();
   sessionId = data.id;
   localStorage.setItem("townengine_session", String(sessionId));
   localStorage.setItem("townengine_world", worldName || "");
+  pickerSelection.clear();
+  renderSessionPicker();
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
   await loadParticipants();
-  switchView("scene");
 }
 
 $("add-participant-btn").addEventListener("click", async () => {
@@ -655,6 +683,15 @@ $("add-participant-btn").addEventListener("click", async () => {
 });
 
 $("new-session-btn").addEventListener("click", startSession);
+
+$("session-close-btn").addEventListener("click", async () => {
+  sessionId = null;
+  localStorage.removeItem("townengine_session");
+  messagesEl.innerHTML = "";
+  $("session-status").textContent = "";
+  await loadParticipants();
+  renderSessionPicker();
+});
 
 function sseChunk(buffer) {
   const events = [];
