@@ -25,6 +25,7 @@ class CharacterIn(BaseModel):
     description: str = ""
     personality: str = ""
     location_id: int | None = None
+    home_location_id: int | None = None
 
 
 class SessionIn(BaseModel):
@@ -104,11 +105,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     @app.post("/api/characters")
     async def create_character(payload: CharacterIn):
         if payload.location_id is not None:
-            if conn.execute("SELECT 1 FROM locations WHERE id = ?", (payload.location_id,)).fetchone() is None:
-                raise HTTPException(404, "Lieu inconnu")
+            check_location(payload.location_id)
+        if payload.home_location_id is not None:
+            check_location(payload.home_location_id)
         cursor = conn.execute(
-            "INSERT INTO characters (name, description, personality, current_location_id) VALUES (?, ?, ?, ?)",
-            (payload.name, payload.description, payload.personality, payload.location_id),
+            "INSERT INTO characters (name, description, personality, current_location_id, home_location_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (payload.name, payload.description, payload.personality, payload.location_id, payload.home_location_id),
         )
         if payload.location_id is not None:
             conn.execute(

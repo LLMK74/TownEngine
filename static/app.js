@@ -41,15 +41,15 @@ async function loadState() {
   $("llm-url").textContent = `LLM : ${state.llm_url}`;
   const list = $("characters");
   const select = $("character-select");
-  const locSelect = $("char-location");
+  const homeSelect = $("char-home");
   list.innerHTML = "";
   select.innerHTML = "";
-  locSelect.innerHTML = '<option value="">Sans lieu</option>';
+  homeSelect.innerHTML = '<option value="">Domicile (recommandé)</option>';
   for (const l of locations) {
     const opt = document.createElement("option");
     opt.value = l.id;
     opt.textContent = l.name;
-    locSelect.appendChild(opt);
+    homeSelect.appendChild(opt);
   }
   for (const c of state.characters) {
     const li = document.createElement("li");
@@ -238,7 +238,7 @@ $("char-form").addEventListener("submit", async (event) => {
       name: $("char-name").value,
       description: $("char-desc").value,
       personality: $("char-personality").value,
-      location_id: $("char-location").value || null,
+      home_location_id: $("char-home").value || null,
     }),
   });
   $("char-name").value = "";

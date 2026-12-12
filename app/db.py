@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS characters (
     name TEXT NOT NULL UNIQUE,
     description TEXT NOT NULL DEFAULT '',
     personality TEXT NOT NULL DEFAULT '',
-    current_location_id INTEGER REFERENCES locations(id)
+    current_location_id INTEGER REFERENCES locations(id),
+    home_location_id INTEGER REFERENCES locations(id)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -106,6 +107,7 @@ CREATE INDEX IF NOT EXISTS idx_interactions_time ON interactions(timestamp_world
 """
 
 MIGRATION_COLUMNS = {
+    "characters": {"home_location_id": "INTEGER REFERENCES locations(id)"},
     "sessions": {"last_extracted_id": "INTEGER NOT NULL DEFAULT 0"},
     "events": {
         "importance": "INTEGER NOT NULL DEFAULT 1",
