@@ -12,6 +12,7 @@ from .clock import Clock
 from .config import Config, load_config
 from .db import connect, init_world_state
 from .kobold import LLMClient, LLMError
+from .librarian import extract as librarian_extract
 from .prompt import build_llm_messages, build_system_prompt, get_character
 from .schedule import advance_world, iso_minutes
 from .skip import build_skip_messages, fallback_summary
@@ -239,6 +240,26 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    @app.post("/api/sessions/{session_id}/extract")
+    async def extract_session(session_id: int):
+        session = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session inconnue")
+        try:
+            result = await librarian_extract(conn, app.state.llm, session_id, config.llm_model)
+        except LLMError as exc:
+            raise HTTPException(502, f"LLM injoignable : {exc}")
+        return result
+
+    @app.get("/api/interactions")
+    async def list_interactions(limit: int = 30):
+        rows = conn.execute(
+            "SELECT * FROM interactions WHERE superseded_by IS NULL "
+            "ORDER BY timestamp_world DESC, id DESC LIMIT ?",
+            (min(limit, 200),),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     @app.post("/api/skip/local")
     async def skip_local(payload: SkipIn):
         session = conn.execute(
@@ -252,6 +273,10 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         t0 = clock.now()
         t1 = t0 + timedelta(minutes=payload.minutes)
+        try:
+            await librarian_extract(conn, app.state.llm, payload.session_id, config.llm_model)
+        except Exception:
+            pass
         moves = advance_world(conn, t0, t1)
         clock.set(t1)
         skip_messages = build_skip_messages(conn, moves, t0, t1)
@@ -308,7 +333,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         )
         conn.commit()
 
-        system_prompt = build_system_prompt(conn, character, now, world_rules())
+        system_prompt = build_system_prompt(conn, character, now, world_rules(), session_id=payload.session_id)
         llm_messages = build_llm_messages(
             conn,
             payload.session_id,

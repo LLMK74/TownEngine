@@ -264,17 +264,50 @@ $("location-form").addEventListener("submit", async (event) => {
 });
 
 async function loadEvents() {
-  const res = await fetch("/api/events?limit=20");
-  const rows = await res.json();
+  const [eventsRes, interactionsRes] = await Promise.all([
+    fetch("/api/events?limit=20"),
+    fetch("/api/interactions?limit=20"),
+  ]);
+  const events = (await eventsRes.json()).map((e) => ({ ...e, tag: e.kind === "skip" ? "⏩" : "📌" }));
+  const interactions = (await interactionsRes.json()).map((i) => ({ ...i, tag: "💬" }));
+  const merged = [...events, ...interactions].sort(
+    (a, b) => (b.timestamp_world + "" + (b.id ?? 0)).localeCompare(a.timestamp_world + "" + (a.id ?? 0))
+  );
   const list = $("events");
   list.innerHTML = "";
-  for (const e of rows) {
+  for (const e of merged) {
     const li = document.createElement("li");
-    const period = e.time_end ? `${formatTime(e.timestamp_world)} → ${formatTime(e.time_end)}` : formatTime(e.timestamp_world);
-    li.textContent = `${period} — ${e.summary}`;
+    const period = e.time_end
+      ? `${formatTime(e.timestamp_world)} → ${formatTime(e.time_end)}`
+      : formatTime(e.timestamp_world);
+    li.textContent = `${e.tag} ${period} — ${e.summary}`;
     list.appendChild(li);
   }
 }
+
+$("extract-btn").addEventListener("click", async () => {
+  if (!sessionId) {
+    $("session-status").textContent = "Ouvrez une session d'abord.";
+    return;
+  }
+  $("extract-btn").disabled = true;
+  $("session-status").textContent = "Extraction en cours…";
+  try {
+    const res = await fetch(`/api/sessions/${sessionId}/extract`, { method: "POST" });
+    if (!res.ok) {
+      const detail = (await res.json()).detail || res.statusText;
+      $("session-status").textContent = `⚠️ Extraction : ${detail}`;
+      return;
+    }
+    const data = await res.json();
+    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s) (${data.processed} message(s) analysés).`;
+    await loadEvents();
+  } catch (err) {
+    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  } finally {
+    $("extract-btn").disabled = false;
+  }
+});
 
 async function advance(minutes) {
   await fetch("/api/time/advance", {

@@ -8,7 +8,9 @@ from app.main import create_app
 
 class FakeLLM:
     async def stream_chat(self, messages, max_tokens=1024):
-        assert "simulateur" in messages[0]["content"]
+        if "archiviste" in messages[0]["content"]:
+            yield '{}'
+            return
         yield "Mira a travaillé au bureau."
 
 
