@@ -24,6 +24,7 @@ Feuille de route d'origine : voir [docs/design.md](docs/design.md) et les PR. R�
 | M5 | Mutations du monde par l'IA (schedules, traits, lieux, relations) | ✅ |
 | UI 1 | Refonte : panneau à gauche (Scène/Lieux/Personnages/Journal/Session), fiche personnage dans l'écran principal | ✅ |
 | UI 2 | Création assistée de personnage (pipeline LLM en 2 appels) | ✅ |
+| Avatars | Image des personnages par glisser-déposer d'un PNG (listes, fiche, chat) | ✅ |
 | Mondes | Multi-mondes : page dédiée, règles par monde, duplication d'un monde | ✅ |
 
 ## Installation

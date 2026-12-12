@@ -36,7 +36,7 @@ Toutes les dates/heures sont en temps in-world, format `YYYY-MM-DDTHH:MM` (minut
 | `world_state` | horloge du monde (ligne unique `id=1`, colonne `world_time`) |
 | `world_rules` | règles du monde du monde courant (`id=1`, contenu texte) |
 | `locations` | graphe de lieux (`parent_id`, hiérarchie illimitée) |
-| `characters` | personnages (`description`, `personality`, `home_location_id`, `current_location_id`, `is_user` — un seul persona) |
+| `characters` | personnages (`description`, `personality`, `home_location_id`, `current_location_id`, `is_user` — un seul persona, `avatar`/`avatar_mime` — image du personnage) |
 | `schedules` | règles récurrentes (`days` = « 1,2,3 » avec 1=lundi, `start_time`/`end_time`, `location_id`, `activity`) |
 | `schedule_overrides` | exceptions datées (`date_start`/`date_end`, lieu, motif) — passent devant les règles |
 | `location_history` | positions en intervalles `[start_time, end_time]` (`end_time` NULL = en cours ; invariant : une ligne ouverte par perso) |
@@ -72,9 +72,10 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/state` | horloge, monde courant, personnages (positions + noms de lieux) |
+| `GET /api/state` | horloge, monde courant, personnages (positions + noms de lieux + `has_avatar`) |
 | `POST /api/characters` | création manuelle (perso ou persona, `is_user` exclusif) |
 | `POST /api/characters/generate` | création assistée (2 appels LLM) |
+| `GET/POST/DELETE /api/characters/{id}/avatar` | image du personnage : lecture / upload brut (PNG, JPEG, WebP — 5 Mo max) / suppression |
 | `GET/POST /api/locations` | liste arborescente / création |
 | `GET/POST /api/characters/{id}/schedules` · `DELETE /api/schedules/{id}` | règles récurrentes |
 | `POST /api/characters/{id}/overrides` · `DELETE /api/overrides/{id}` | exceptions datées |
@@ -96,6 +97,9 @@ Résolution de position à un instant t : override actif > règle récurrente > 
   Lieux / Personnages / Journal / Session) + zone principale (chat, ou fiche personnage en deux
   colonnes ouverte au clic sur un nom). Couleurs de présence : vert = même lieu que la scène,
   orange = lieu parent direct. Journal : entrées cliquables → popup de mutation pré-remplie.
+- Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) pour
+  lui assigner une image ; avatar affiché dans les listes, la fiche et les messages du chat
+  (initiale en placeholder si pas d'image), bouton « Retirer l'image » dans la fiche.
 - `worlds.html` + `worlds.js` : page indépendante de gestion des mondes (ouvrir, créer, éditer les
   règles de n'importe quel monde, dupliquer).
 - `style.css` partagé. Cache-busting `?v=N` sur les assets (incrementer à chaque modif d'asset).
@@ -118,7 +122,7 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 
 - Pas de commentaires dans le code ; UI et messages en français.
 - Routes async, SSE via `sse(payload)`, factory `create_app(config, llm)` pour les tests.
-- Tests : `pytest` (77), un fichier par domaine (`test_m4.py`, `test_m5.py`, `test_designer.py`,
+- Tests : `pytest` (83), un fichier par domaine (`test_m4.py`, `test_m5.py`, `test_designer.py`,
   `test_worlds.py`…). LLM simulé par des stubs `stream_chat`.
 - Livraison : branches `vibe/<slug>-cb98a0` + PR draft ; le merge se fait côté utilisateur.
 
