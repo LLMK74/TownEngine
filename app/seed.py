@@ -38,13 +38,17 @@ def main() -> None:
         "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
         ("Bibliothèque municipale", quartier, "Silence, boiseries, une bibliothécaire qui connaît tout le monde."),
     )
+    studio = conn.execute(
+        "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
+        ("Studio de Mira", quartier, "Petit studio encombré de livres d'histoire, vue sur les toits."),
+    ).lastrowid
     mira = conn.execute(
         "INSERT INTO characters (name, description, personality, current_location_id) VALUES (?, ?, ?, ?)",
         (
             "Mira",
             "Serveuse au Bar Le Zinc, vingt-huit ans, ancienne étudiante en histoire.",
             "Franc-parler, curieuse, un ton ironique mais bienveillant.",
-            bar,
+            studio,
         ),
     ).lastrowid
     conn.execute(
@@ -53,8 +57,13 @@ def main() -> None:
         (mira, bar),
     )
     conn.execute(
+        "INSERT INTO schedules (character_id, days, start_time, end_time, location_id, activity) "
+        "VALUES (?, '6,7', '00:00', '23:59', ?, 'profite de son week-end chez elle')",
+        (mira, studio),
+    )
+    conn.execute(
         "INSERT INTO location_history (character_id, location_id, start_time, note) VALUES (?, ?, ?, ?)",
-        (mira, bar, config.world_start_time, "sert derrière le comptoir"),
+        (mira, studio, config.world_start_time, "profite de son week-end chez elle"),
     )
     conn.commit()
     print(f"Base initialisée : {config.db_path}")

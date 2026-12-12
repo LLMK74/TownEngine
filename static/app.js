@@ -5,9 +5,14 @@ let locations = [];
 let selectedCharacterId = null;
 const DAY_LABELS = ["L", "M", "M", "J", "V", "S", "D"];
 
+const FR_DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const FR_MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
 function formatTime(iso) {
   if (!iso) return "";
-  return iso.replace("T", " · ");
+  const date = new Date(iso);
+  if (isNaN(date)) return iso.replace("T", " · ");
+  return `${FR_DAYS[date.getDay()]} ${date.getDate()} ${FR_MONTHS[date.getMonth()]} ${date.getFullYear()} · ${iso.slice(11, 16)}`;
 }
 
 function addMessage(role, content, timestamp) {

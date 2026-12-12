@@ -40,7 +40,7 @@ def test_system_prompt_contains_character_and_rules(tmp_path):
     assert "Ironique" in prompt
     assert "Novamaire > Quartier des Lilas" in prompt
     assert "La magie n'existe pas." in prompt
-    assert "20:30" in prompt
+    assert "samedi 15 mars 2087, 20:30" in prompt
 
 
 def test_build_llm_messages_respects_budget(tmp_path):

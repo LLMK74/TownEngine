@@ -9,6 +9,19 @@ SYSTEM_HEADER = (
     "autres que les siennes. Réponds en français, dans le ton du personnage.\n"
 )
 
+WEEKDAYS_FR = {1: "lundi", 2: "mardi", 3: "mercredi", 4: "jeudi", 5: "vendredi", 6: "samedi", 7: "dimanche"}
+MONTHS_FR = {
+    1: "janvier", 2: "février", 3: "mars", 4: "avril", 5: "mai", 6: "juin",
+    7: "juillet", 8: "août", 9: "septembre", 10: "octobre", 11: "novembre", 12: "décembre",
+}
+
+
+def format_world_date(dt: datetime) -> str:
+    return (
+        f"{WEEKDAYS_FR[dt.isoweekday()]} {dt.day} {MONTHS_FR[dt.month]} {dt.year}, "
+        f"{dt.strftime('%H:%M')}"
+    )
+
 
 def estimate_tokens(text: str, chars_per_token: int) -> int:
     return len(text) // chars_per_token + 1
@@ -57,7 +70,7 @@ def build_system_prompt(conn: sqlite3.Connection, character: sqlite3.Row, world_
         sections.append(f"{routine}\n")
     situation = (
         f"## Situation\n"
-        f"Date et heure dans le monde : {world_time.strftime('%A %d %B %Y, %H:%M')}\n"
+        f"Date et heure dans le monde : {format_world_date(world_time)}\n"
         f"Lieu : {where}"
     )
     if activity:
