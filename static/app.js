@@ -57,6 +57,8 @@ async function loadState() {
     const li = document.createElement("li");
     li.className = "character-item";
     const name = document.createElement("span");
+    const tone = locationTone(c.current_location_id);
+    if (tone) name.classList.add(tone);
     name.textContent = c.is_user ? `${c.name} (toi)` : c.name;
     const loc = document.createElement("span");
     loc.className = "loc";
@@ -77,6 +79,15 @@ async function loadState() {
 }
 
 let sceneMembers = [];
+let sceneLocationId = null;
+
+function locationTone(locId) {
+  if (sceneLocationId == null || locId == null) return "";
+  if (locId === sceneLocationId) return "here";
+  const ref = locations.find((l) => l.id === sceneLocationId);
+  if (ref && ref.parent_id === locId) return "near";
+  return "";
+}
 
 function switchView(name) {
   document.querySelectorAll(".panel-tabs button").forEach((btn) => {
@@ -115,6 +126,7 @@ function updateParticipantSelect(characters) {
 async function loadParticipants() {
   if (!sessionId) {
     sceneMembers = [];
+    sceneLocationId = null;
     $("scene-info").textContent = "";
     $("scene-location").textContent = "";
     $("scene-empty").classList.remove("hidden");
@@ -127,6 +139,7 @@ async function loadParticipants() {
   sceneMembers = await res.json();
   $("scene-info").textContent = `Scène : ${sceneMembers.map((m) => m.name).join(", ")}`;
   const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
+  sceneLocationId = session.location_id;
   $("scene-location").textContent = session.location_name
     ? `Lieu : ${session.location_name}`
     : "";
@@ -140,6 +153,8 @@ async function loadParticipants() {
     const li = document.createElement("li");
     li.className = "character-item";
     const name = document.createElement("span");
+    const tone = locationTone(byId[m.id]?.current_location_id);
+    if (tone) name.classList.add(tone);
     name.textContent = m.is_user ? `${m.name} (toi)` : m.name;
     const loc = document.createElement("span");
     loc.className = "loc";

@@ -204,3 +204,11 @@ textarea, input, select, button {
 .character-item .member-remove:hover {
   color: #e06c75;
 }
+
+.character-item .here {
+  color: #7ec97e;
+}
+
+.character-item .near {
+  color: #e0a458;
+}
