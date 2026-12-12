@@ -1,0 +1,245 @@
+import json
+import re
+import sqlite3
+
+from .mutator import apply_mutation, record_rejected
+
+DESIGNER_VERSION = 1
+
+RESEARCH_SYSTEM = """Tu es l'assistant d'un monde de roleplay. On te donne les grands traits
+d'un futur personnage et l'état du monde. Repère ce qui est pertinent pour bien l'intégrer :
+personnages à lier (et pourquoi), lieux qui correspondent à sa vie, faits récents du journal
+utilisables. Réponds UNIQUEMENT avec le JSON strict : {"notes": "quelques phrases en français"}"""
+
+DESIGNER_SYSTEM = """Tu es l'assistant de création d'un monde de roleplay. On te donne les
+grands traits d'un nouveau personnage et l'état du monde. Complète-le et réponds UNIQUEMENT
+avec le JSON strict :
+{"name": "Prénom", "description": "apparence physique, âge, détails", "personality": "caractère, manies",
+"intro": "une à deux phrases pour le journal du monde",
+"home": {"name": "Nom du domicile", "parent": "Lieu parent existant ou absent", "description": "texte court"},
+"schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
+"relations": [{"character": "Nom existant", "status": "collègue, ami, voisin…", "note": "texte court"}]}
+Règles :
+- Jours : 1=lundi … 7=dimanche. Horaires réalistes et cohérents avec les grands traits.
+- Le domicile : si un lieu existant convient, utilise exactement son nom ; sinon crée-le
+  avec un parent parmi les lieux existants (un quartier par exemple).
+- Les schedules utilisent uniquement des lieux EXISTANTS : travail, activités, retour au
+  domicile en dehors. Couvre au minimum le travail et le retour au domicile.
+- Les relations lient uniquement des personnages EXISTANTS, cohérentes avec les grands
+  traits et les notes du monde (collègues, fréquentation du même bar…). Laisse la liste
+  vide si rien n'est logique.
+- "intro" : t'appuie sur les notes du monde quand elles sont fournies, pour ancrer le
+  personnage dans ce qui s'est déjà passé.
+- N'invente pas d'autre personnage. N'utilise jamais un personnage existant comme domicile
+  ou lieu. Réponds UNIQUEMENT avec le JSON."""
+
+DESIGN_JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def parse_design(text: str) -> dict | None:
+    match = DESIGN_JSON_RE.search(text)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def parse_notes(text: str) -> str:
+    match = DESIGN_JSON_RE.search(text)
+    if not match:
+        return ""
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(data, dict) and isinstance(data.get("notes"), str):
+        return data["notes"].strip()
+    return ""
+
+
+def _world_lines(conn: sqlite3.Connection) -> list[str]:
+    characters = [
+        row["name"] for row in conn.execute("SELECT name FROM characters ORDER BY id").fetchall()
+    ]
+    locations = [
+        f"{row['name']} (dans {row['pname']})" if row["pname"] else row["name"]
+        for row in conn.execute(
+            "SELECT l.name, p.name AS pname FROM locations l "
+            "LEFT JOIN locations p ON p.id = l.parent_id ORDER BY l.id"
+        ).fetchall()
+    ]
+    lines = [
+        f"Personnages existants : {', '.join(characters) or 'aucun'}",
+        "Lieux existants : " + ("; ".join(locations) or "aucun"),
+    ]
+    positions = [
+        f"{row['cname']} est à {row['lname'] or 'lieu inconnu'}"
+        for row in conn.execute(
+            "SELECT c.name AS cname, l.name AS lname FROM characters c "
+            "LEFT JOIN locations l ON l.id = c.current_location_id ORDER BY c.id"
+        ).fetchall()
+    ]
+    if positions:
+        lines.append("Positions actuelles : " + "; ".join(positions))
+    schedules = [
+        f"{row['cname']} : {row['days']} {row['start_time']}-{row['end_time']} @ {row['lname'] or 'aucun'}"
+        for row in conn.execute(
+            "SELECT s.days, s.start_time, s.end_time, c.name AS cname, l.name AS lname "
+            "FROM schedules s JOIN characters c ON c.id = s.character_id "
+            "LEFT JOIN locations l ON l.id = s.location_id ORDER BY s.id"
+        ).fetchall()
+    ]
+    if schedules:
+        lines.append("Emploi du temps :")
+        lines.extend(schedules)
+    return lines
+
+
+def _recent_events(conn: sqlite3.Connection, limit: int = 10) -> list[str]:
+    return [
+        f"[{row['timestamp_world']}] {row['summary']}"
+        for row in conn.execute(
+            "SELECT timestamp_world, summary FROM events "
+            "WHERE kind IN ('fact', 'mutation', 'skip', 'skip_global') "
+            "ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    ]
+
+
+def build_research_messages(
+    conn: sqlite3.Connection, instruction: str, world_time: str
+) -> list[dict]:
+    lines = [f"Date du monde : {world_time}", *_world_lines(conn)]
+    recent = _recent_events(conn)
+    if recent:
+        lines.append("Faits récents du journal :")
+        lines.extend(reversed(recent))
+    lines.append("")
+    lines.append(f"Grands traits du personnage : {instruction}")
+    return [
+        {"role": "system", "content": RESEARCH_SYSTEM},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def build_designer_messages(
+    conn: sqlite3.Connection, instruction: str, notes: str = ""
+) -> list[dict]:
+    lines = [*_world_lines(conn)]
+    if notes:
+        lines.append("Notes sur le monde : " + notes)
+    lines.append("")
+    lines.append(f"Grands traits du personnage : {instruction}")
+    return [
+        {"role": "system", "content": DESIGNER_SYSTEM},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def apply_design(
+    conn: sqlite3.Connection, proposal: dict, when: str, model: str
+) -> tuple[dict | None, str | None]:
+    name = str(proposal.get("name") or "").strip()
+    if not name:
+        return None, "nom requis"
+    if conn.execute(
+        "SELECT 1 FROM characters WHERE lower(name) = lower(?)", (name,)
+    ).fetchone():
+        return None, "personnage déjà existant"
+    description = str(proposal.get("description") or "").strip()
+    personality = str(proposal.get("personality") or "").strip()
+    intro = str(proposal.get("intro") or "").strip()
+    locations = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+    home = proposal.get("home") if isinstance(proposal.get("home"), dict) else {}
+    home_name = str(home.get("name") or "").strip()
+    home_id = locations.get(home_name.lower())
+    if home_name and home_id is None:
+        ok, info = apply_mutation(
+            conn,
+            {
+                "kind": "location_create",
+                "name": home_name,
+                "parent": str(home.get("parent") or "").strip(),
+                "description": str(home.get("description") or f"Domicile de {name}"),
+            },
+            {},
+            locations,
+            when,
+            None,
+            None,
+            model,
+        )
+        if not ok:
+            return None, f"domicile : {info}"
+        home_id = conn.execute(
+            "SELECT id FROM locations WHERE lower(name) = lower(?)", (home_name,)
+        ).fetchone()["id"]
+    cursor = conn.execute(
+        "INSERT INTO characters (name, description, personality, current_location_id, home_location_id) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (name, description, personality, home_id, home_id),
+    )
+    character_id = cursor.lastrowid
+    if home_id is not None:
+        conn.execute(
+            "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, ?)",
+            (character_id, home_id, when),
+        )
+    if intro:
+        conn.execute(
+            "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance) "
+            "VALUES (?, NULL, 'fact', ?, ?, ?, 2)",
+            (when, str(character_id), home_id, intro),
+        )
+    characters = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    locations = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+    details: list[str] = []
+    rejected: list[str] = []
+    for entry in proposal.get("schedules") or []:
+        if not isinstance(entry, dict):
+            continue
+        mutation = {"kind": "schedule_add", "character": name, **entry}
+        ok, info = apply_mutation(conn, mutation, characters, locations, when, None, None, model)
+        if ok:
+            details.append(info)
+        else:
+            rejected.append(f"schedule : {info}")
+            record_rejected(conn, mutation, when, info, None, None, model)
+    for entry in proposal.get("relations") or []:
+        if not isinstance(entry, dict):
+            continue
+        mutation = {
+            "kind": "relation_update",
+            "characters": [name, str(entry.get("character") or "").strip()],
+            "status": str(entry.get("status") or "").strip(),
+            "note": str(entry.get("note") or "").strip(),
+        }
+        ok, info = apply_mutation(conn, mutation, characters, locations, when, None, None, model)
+        if ok:
+            details.append(info)
+        else:
+            rejected.append(f"relation : {info}")
+            record_rejected(conn, mutation, when, info, None, None, model)
+    return (
+        {
+            "id": character_id,
+            "name": name,
+            "home": home_name,
+            "details": details,
+            "rejected": rejected,
+        },
+        None,
+    )

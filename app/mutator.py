@@ -370,9 +370,14 @@ def apply_mutation(
 
     if kind == "relation_update":
         ids = sorted(
-            {characters.get(str(name).lower()) for name in entry.get("characters", [])}
+            {
+                cid
+                for cid in (
+                    characters.get(str(name).lower()) for name in entry.get("characters", [])
+                )
+                if cid is not None
+            }
         )
-        ids = [cid for cid in ids if cid is not None]
         status = str(entry.get("status") or "").strip()
         if len(ids) != 2:
             return False, "il faut exactement deux personnages connus"

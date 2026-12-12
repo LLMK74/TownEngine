@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from .clock import Clock
 from .config import Config, load_config
 from .db import connect, init_world_state
+from .designer import apply_design, build_designer_messages, build_research_messages, parse_design, parse_notes
 from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
 from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
@@ -33,6 +34,10 @@ from .skip import (
 )
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+class CharacterGenIn(BaseModel):
+    instruction: str = Field(min_length=1)
 
 
 class CharacterIn(BaseModel):
@@ -162,6 +167,30 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
         conn.commit()
         return {"id": cursor.lastrowid}
+
+    @app.post("/api/characters/generate")
+    async def generate_character(payload: CharacterGenIn):
+        now = clock.now().isoformat(timespec="minutes")
+
+        async def call_llm(messages: list[dict]) -> str:
+            collected: list[str] = []
+            try:
+                async for delta in app.state.llm.stream_chat(messages):
+                    collected.append(delta)
+            except LLMError as exc:
+                raise HTTPException(502, f"LLM injoignable : {exc}")
+            return "".join(collected)
+
+        notes = parse_notes(await call_llm(build_research_messages(conn, payload.instruction, now)))
+        proposal = parse_design(await call_llm(build_designer_messages(conn, payload.instruction, notes)))
+        if proposal is None:
+            raise HTTPException(502, "Réponse du LLM illisible")
+        created, error = apply_design(conn, proposal, now, config.llm_model)
+        if error:
+            conn.commit()
+            raise HTTPException(502, f"Création refusée : {error}")
+        conn.commit()
+        return created
 
     @app.post("/api/sessions")
     async def create_session(payload: SessionIn):
