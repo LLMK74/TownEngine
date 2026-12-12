@@ -4,24 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=6">
+  <link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
   <main class="layout">
-    <section class="chat-panel">
-      <div id="messages" class="messages"></div>
-      <form id="chat-form" class="chat-form">
-        <div class="role-row">
-          <label><input type="radio" name="role" value="user" checked> Mon personnage</label>
-          <label><input type="radio" name="role" value="narrator"> Narrateur</label>
-          <label class="duration-row">⏱ <input id="advance-minutes" type="number" min="0" max="43200" placeholder="min"> avance</label>
-        </div>
-        <div class="input-row">
-          <textarea id="content" rows="2" placeholder="Votre message… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)" autofocus></textarea>
-          <button type="submit" id="send-btn">Envoyer</button>
-        </div>
-      </form>
-    </section>
     <aside class="side-panel">
       <h2>Horloge du monde</h2>
       <p id="world-time" class="world-time">—</p>
@@ -36,74 +22,110 @@
       </form>
       <label class="skip-global-row"><input id="skip-global" type="checkbox"> Monde entier (journal + rencontres)</label>
 
-      <h2>Personnages</h2>
-      <ul id="characters" class="characters"></ul>
+      <nav class="panel-tabs">
+        <button data-view="scene" class="active">Scène</button>
+        <button data-view="locations">Lieux</button>
+        <button data-view="characters">Personnages</button>
+        <button data-view="journal">Journal</button>
+        <button data-view="session">Session</button>
+      </nav>
 
-      <div id="schedule-editor" class="schedule-editor hidden">
-        <h3 id="schedule-title">Emploi du temps</h3>
-        <ul id="schedule-list" class="schedule-list"></ul>
-        <form id="schedule-form" class="schedule-form">
-          <div class="days-row" id="days-row"></div>
-          <div class="schedule-fields">
-            <input id="sched-start" type="time" required>
-            <input id="sched-end" type="time" required>
-            <select id="sched-location"></select>
+      <div id="view-scene" class="panel-view">
+        <div id="scene-empty">
+          <p class="muted">Aucune discussion en cours.</p>
+          <button type="button" class="secondary" id="goto-session-btn">Ouvrir une session</button>
+        </div>
+        <div id="scene-active" class="hidden">
+          <h2>Participants</h2>
+          <ul id="scene-members" class="characters"></ul>
+          <div class="session-row">
+            <select id="add-participant-select"></select>
+            <button id="add-participant-btn" class="secondary">Ajouter</button>
           </div>
-          <input id="sched-activity" placeholder="Activité (ex : travail, apéro…)">
-          <button type="submit">Ajouter la règle</button>
-        </form>
-        <form id="override-form" class="schedule-form">
-          <h3>Exception (override)</h3>
-          <div class="schedule-fields">
-            <input id="ov-start" type="date" required>
-            <input id="ov-end" type="date" required>
-            <select id="ov-location"></select>
-          </div>
-          <input id="ov-reason" placeholder="Motif (ex : enlevé, malade…)">
-          <button type="submit">Ajouter l'exception</button>
-        </form>
-      </div>
-
-      <form id="char-form" class="char-form">
-        <h3>Nouveau personnage</h3>
-        <input id="char-name" placeholder="Nom" required>
-        <textarea id="char-desc" rows="2" placeholder="Description"></textarea>
-        <textarea id="char-personality" rows="2" placeholder="Personnalité"></textarea>
-        <select id="char-home"></select>
-        <label class="persona-row"><input id="char-is-user" type="checkbox"> C'est mon personnage (persona)</label>
-        <button type="submit">Créer</button>
-      </form>
-
-      <h2>Lieux</h2>
-      <div id="location-tree" class="location-tree"></div>
-      <form id="location-form" class="location-form">
-        <h3>Nouveau lieu</h3>
-        <input id="loc-name" placeholder="Nom" required>
-        <select id="loc-parent"></select>
-        <textarea id="loc-desc" rows="2" placeholder="Description"></textarea>
-        <button type="submit">Créer</button>
-      </form>
-
-      <h2>Journal du monde</h2>
-      <ul id="events" class="events"></ul>
-
-      <h2>Session</h2>
-      <div class="session-row">
-        <select id="character-select" multiple title="Ctrl+clic pour plusieurs personnages"></select>
-        <button id="new-session-btn">Nouvelle session</button>
-      </div>
-      <p class="muted" id="scene-info"></p>
-      <div class="session-row">
-        <select id="add-participant-select"></select>
-        <button id="add-participant-btn" class="secondary">Ajouter à la scène</button>
-      </div>
-      <div class="session-row">
+        </div>
         <button id="extract-btn" class="secondary">Extraire les faits</button>
+        <p id="session-status" class="muted">Aucune session</p>
       </div>
-      <p id="session-status" class="muted">Aucune session</p>
-      <p class="muted" id="llm-url"></p>
+
+      <div id="view-locations" class="panel-view hidden">
+        <div id="location-tree" class="location-tree"></div>
+        <form id="location-form" class="location-form">
+          <h3>Nouveau lieu</h3>
+          <input id="loc-name" placeholder="Nom" required>
+          <select id="loc-parent"></select>
+          <textarea id="loc-desc" rows="2" placeholder="Description"></textarea>
+          <button type="submit">Créer</button>
+        </form>
+      </div>
+
+      <div id="view-characters" class="panel-view hidden">
+        <ul id="characters" class="characters"></ul>
+
+        <div id="schedule-editor" class="schedule-editor hidden">
+          <h3 id="schedule-title">Emploi du temps</h3>
+          <ul id="schedule-list" class="schedule-list"></ul>
+          <form id="schedule-form" class="schedule-form">
+            <div class="days-row" id="days-row"></div>
+            <div class="schedule-fields">
+              <input id="sched-start" type="time" required>
+              <input id="sched-end" type="time" required>
+              <select id="sched-location"></select>
+            </div>
+            <input id="sched-activity" placeholder="Activité (ex : travail, apéro…)">
+            <button type="submit">Ajouter la règle</button>
+          </form>
+          <form id="override-form" class="schedule-form">
+            <h3>Exception (override)</h3>
+            <div class="schedule-fields">
+              <input id="ov-start" type="date" required>
+              <input id="ov-end" type="date" required>
+              <select id="ov-location"></select>
+            </div>
+            <input id="ov-reason" placeholder="Motif (ex : enlevé, malade…)">
+            <button type="submit">Ajouter l'exception</button>
+          </form>
+        </div>
+
+        <form id="char-form" class="char-form">
+          <h3>Nouveau personnage</h3>
+          <input id="char-name" placeholder="Nom" required>
+          <textarea id="char-desc" rows="2" placeholder="Description"></textarea>
+          <textarea id="char-personality" rows="2" placeholder="Personnalité"></textarea>
+          <select id="char-home"></select>
+          <label class="persona-row"><input id="char-is-user" type="checkbox"> C'est mon personnage (persona)</label>
+          <button type="submit">Créer</button>
+        </form>
+      </div>
+
+      <div id="view-journal" class="panel-view hidden">
+        <ul id="events" class="events"></ul>
+      </div>
+
+      <div id="view-session" class="panel-view hidden">
+        <div class="session-row">
+          <select id="character-select" multiple title="Ctrl+clic pour plusieurs personnages"></select>
+          <button id="new-session-btn">Nouvelle session</button>
+        </div>
+        <p class="muted" id="scene-info"></p>
+        <p class="muted" id="llm-url"></p>
+      </div>
     </aside>
+
+    <section class="chat-panel">
+      <div id="messages" class="messages"></div>
+      <form id="chat-form" class="chat-form">
+        <div class="role-row">
+          <label><input type="radio" name="role" value="user" checked> Mon personnage</label>
+          <label><input type="radio" name="role" value="narrator"> Narrateur</label>
+          <label class="duration-row">⏱ <input id="advance-minutes" type="number" min="0" max="43200" placeholder="min"> avance</label>
+        </div>
+        <div class="input-row">
+          <textarea id="content" rows="2" placeholder="Votre message… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)" autofocus></textarea>
+          <button type="submit" id="send-btn">Envoyer</button>
+        </div>
+      </form>
+    </section>
   </main>
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@ body {
 
 .layout {
   display: grid;
-  grid-template-columns: 1fr 320px;
+  grid-template-columns: 320px 1fr;
   gap: 1px;
   height: 100vh;
 }
@@ -155,6 +155,39 @@ textarea, input, select, button {
   min-height: 84px;
 }
 
-#scene-info {
-  margin: 4px 0;
+
+.panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0 8px;
+}
+
+.panel-tabs button {
+  flex: 1 1 auto;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  background: transparent;
+  border: 1px solid var(--border, #333);
+  color: var(--muted, #999);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.panel-tabs button.active {
+  background: var(--accent, #4a6);
+  color: #111;
+  border-color: transparent;
+}
+
+.panel-view {
+  overflow-y: auto;
+}
+
+#scene-active .session-row {
+  margin-top: 8px;
+}
+
+#scene-empty {
+  margin-bottom: 8px;
 }

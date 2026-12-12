@@ -78,6 +78,21 @@ async function loadState() {
 
 let sceneMembers = [];
 
+function switchView(name) {
+  document.querySelectorAll(".panel-tabs button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === name);
+  });
+  document.querySelectorAll(".panel-view").forEach((view) => {
+    view.classList.toggle("hidden", view.id !== `view-${name}`);
+  });
+}
+
+document.querySelectorAll(".panel-tabs button").forEach((btn) => {
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+$("goto-session-btn").addEventListener("click", () => switchView("session"));
+
 function updateParticipantSelect(npcs) {
   const addSelect = $("add-participant-select");
   addSelect.innerHTML = "";
@@ -101,6 +116,8 @@ async function loadParticipants() {
   if (!sessionId) {
     sceneMembers = [];
     $("scene-info").textContent = "";
+    $("scene-empty").classList.remove("hidden");
+    $("scene-active").classList.add("hidden");
     updateParticipantSelect([]);
     return;
   }
@@ -108,12 +125,30 @@ async function loadParticipants() {
   if (!res.ok) return;
   sceneMembers = await res.json();
   $("scene-info").textContent = `Scène : ${sceneMembers.map((m) => m.name).join(", ")}`;
+  $("scene-empty").classList.toggle("hidden", sceneMembers.length > 0);
+  $("scene-active").classList.toggle("hidden", sceneMembers.length === 0);
   const state = await (await fetch("/api/state")).json();
+  const byId = Object.fromEntries(state.characters.map((c) => [c.id, c]));
+  const list = $("scene-members");
+  list.innerHTML = "";
+  for (const m of sceneMembers) {
+    const li = document.createElement("li");
+    li.className = "character-item";
+    const name = document.createElement("span");
+    name.textContent = m.is_user ? `${m.name} (toi)` : m.name;
+    const loc = document.createElement("span");
+    loc.className = "loc";
+    loc.textContent = byId[m.id]?.location_name || "lieu inconnu";
+    li.append(name, loc);
+    li.addEventListener("click", () => selectCharacter(m.id, m.name));
+    list.appendChild(li);
+  }
   updateParticipantSelect(state.characters.filter((c) => !c.is_user));
 }
 
 function selectCharacter(id, name) {
   selectedCharacterId = id;
+  switchView("characters");
   $("schedule-editor").classList.remove("hidden");
   $("schedule-title").textContent = `Emploi du temps — ${name}`;
   loadState().then(loadSchedules);
@@ -391,6 +426,7 @@ async function startSession() {
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
   await loadParticipants();
+  switchView("scene");
 }
 
 $("add-participant-btn").addEventListener("click", async () => {
