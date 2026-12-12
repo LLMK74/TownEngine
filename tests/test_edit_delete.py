@@ -1,0 +1,115 @@
+from fastapi.testclient import TestClient
+
+from app.config import Config
+from app.kobold import LLMError
+from app.main import create_app
+
+
+class FakeLLM:
+    async def stream_chat(self, messages, max_tokens=1024):
+        yield "Bonjour"
+
+
+def make_client(tmp_path):
+    config = Config(
+        llm_url="http://localhost:5001",
+        llm_model="local",
+        world_start_time="2087-03-15T08:00",
+        minutes_per_message=2,
+        recent_budget_tokens=4096,
+        chars_per_token=4,
+        server_host="127.0.0.1",
+        server_port=8420,
+        base_dir=tmp_path,
+    )
+    return TestClient(create_app(config, llm=FakeLLM()))
+
+
+def test_patch_character_updates_fields(tmp_path):
+    client = make_client(tmp_path)
+    character_id = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
+    response = client.patch(
+        f"/api/characters/{character_id}",
+        json={"name": "Mira Dupont", "description": "Serveuse", "home_location_id": bar},
+    )
+    assert response.status_code == 200
+    state = client.get("/api/state").json()
+    character = next(c for c in state["characters"] if c["id"] == character_id)
+    assert character["name"] == "Mira Dupont"
+    assert character["description"] == "Serveuse"
+    assert character["home_location_id"] == bar
+
+
+def test_patch_location_updates_fields(tmp_path):
+    client = make_client(tmp_path)
+    quartier = client.post("/api/locations", json={"name": "Quartier"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar", "parent_id": quartier}).json()["id"]
+    response = client.patch(
+        f"/api/locations/{bar}", json={"name": "Bar Le Zinc", "description": "Ambiance feutrée"}
+    )
+    assert response.status_code == 200
+    locations = {l["id"]: l for l in client.get("/api/locations").json()}
+    assert locations[bar]["name"] == "Bar Le Zinc"
+    assert locations[bar]["description"] == "Ambiance feutrée"
+    assert locations[bar]["parent_id"] == quartier
+
+
+def test_patch_location_parent_cycle_rejected(tmp_path):
+    client = make_client(tmp_path)
+    a = client.post("/api/locations", json={"name": "A"}).json()["id"]
+    b = client.post("/api/locations", json={"name": "B", "parent_id": a}).json()["id"]
+    response = client.patch(f"/api/locations/{a}", json={"parent_id": b})
+    assert response.status_code == 400
+    assert "boucle" in response.json()["detail"]
+
+
+def test_delete_clean_character_cascades_config(tmp_path):
+    client = make_client(tmp_path)
+    character_id = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    client.post(
+        f"/api/characters/{character_id}/schedules",
+        json={"days": "1", "start_time": "10:00", "end_time": "18:00", "activity": "travail"},
+    )
+    response = client.delete(f"/api/characters/{character_id}")
+    assert response.status_code == 200
+    state = client.get("/api/state").json()
+    assert all(c["id"] != character_id for c in state["characters"])
+    schedules = client.get(f"/api/characters/{character_id}/schedules")
+    assert schedules.status_code == 200
+    assert schedules.json() == []
+
+
+def test_delete_character_with_messages_blocked(tmp_path):
+    client = make_client(tmp_path)
+    character_id = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    session_id = client.post("/api/sessions", json={"character_id": character_id}).json()["id"]
+    with client.stream(
+        "POST", "/api/chat", json={"session_id": session_id, "role": "user", "content": "Salut"}
+    ) as response:
+        "".join(response.iter_text())
+    response = client.delete(f"/api/characters/{character_id}")
+    assert response.status_code == 400
+    assert "messages" in response.json()["detail"]
+
+
+def test_delete_unused_location_ok(tmp_path):
+    client = make_client(tmp_path)
+    place = client.post("/api/locations", json={"name": "Coin perdu"}).json()["id"]
+    response = client.delete(f"/api/locations/{place}")
+    assert response.status_code == 200
+    names = [l["name"] for l in client.get("/api/locations").json()]
+    assert "Coin perdu" not in names
+
+
+def test_delete_referenced_location_blocked(tmp_path):
+    client = make_client(tmp_path)
+    character_id = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
+    client.post(
+        f"/api/characters/{character_id}/schedules",
+        json={"days": "1", "start_time": "10:00", "end_time": "18:00", "location_id": bar, "activity": "travail"},
+    )
+    response = client.delete(f"/api/locations/{bar}")
+    assert response.status_code == 400
+    assert "emplois du temps" in response.json()["detail"]

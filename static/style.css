@@ -230,6 +230,16 @@ textarea, input, select, button {
   color: #e0a458;
 }
 
+.detail-actions {
+  display: flex;
+  gap: .5rem;
+  margin-top: .75rem;
+}
+
+.detail-actions button {
+  flex: 1;
+}
+
 .char-detail h3 {
   font-size: .85rem;
   margin: 1rem 0 .4rem;

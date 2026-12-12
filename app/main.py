@@ -50,6 +50,13 @@ class CharacterIn(BaseModel):
     is_user: bool = False
 
 
+class CharacterUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = None
+    personality: str | None = None
+    home_location_id: int | None = None
+
+
 class SessionIn(BaseModel):
     character_id: int | None = None
     character_ids: list[int] = Field(default_factory=list)
@@ -76,6 +83,7 @@ class LocationIn(BaseModel):
 class LocationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = None
+    parent_id: int | None = None
 
 
 class ScheduleIn(BaseModel):
@@ -263,6 +271,53 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         conn.commit()
         return {"ok": True}
 
+    @app.patch("/api/characters/{character_id}")
+    async def update_character(character_id: int, payload: CharacterUpdate):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        if payload.home_location_id is not None:
+            check_location(payload.home_location_id)
+        updates = {
+            "name": payload.name,
+            "description": payload.description,
+            "personality": payload.personality,
+            "home_location_id": payload.home_location_id,
+        }
+        for column, value in updates.items():
+            if value is not None:
+                conn.execute(f"UPDATE characters SET {column} = ? WHERE id = ?", (value, character_id))
+        conn.commit()
+        return {"ok": True}
+
+    @app.delete("/api/characters/{character_id}")
+    async def delete_character(character_id: int):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        if conn.execute("SELECT 1 FROM messages WHERE character_id = ?", (character_id,)).fetchone():
+            raise HTTPException(400, "Ce personnage a des messages enregistrés")
+        if conn.execute(
+            "SELECT 1 FROM session_characters WHERE character_id = ?", (character_id,)
+        ).fetchone() or conn.execute(
+            "SELECT 1 FROM sessions WHERE character_id = ?", (character_id,)
+        ).fetchone():
+            raise HTTPException(400, "Ce personnage participe à une session")
+        for table in ("interactions", "events"):
+            for row in conn.execute(f"SELECT character_ids FROM {table}").fetchall():
+                ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
+                if character_id in ids:
+                    raise HTTPException(400, "Ce personnage apparaît dans le journal du monde")
+        conn.execute("DELETE FROM schedule_overrides WHERE character_id = ?", (character_id,))
+        conn.execute("DELETE FROM schedules WHERE character_id = ?", (character_id,))
+        conn.execute("DELETE FROM character_traits WHERE character_id = ?", (character_id,))
+        conn.execute("DELETE FROM location_history WHERE character_id = ?", (character_id,))
+        conn.execute(
+            "DELETE FROM relations WHERE character_a = ? OR character_b = ?",
+            (character_id, character_id),
+        )
+        conn.execute("DELETE FROM characters WHERE id = ?", (character_id,))
+        conn.commit()
+        return {"ok": True}
+
     @app.post("/api/characters/generate")
     async def generate_character(payload: CharacterGenIn):
         now = clock.now().isoformat(timespec="minutes")
@@ -415,6 +470,46 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             conn.execute(
                 "UPDATE locations SET description = ? WHERE id = ?", (payload.description, location_id)
             )
+        if payload.parent_id is not None:
+            if payload.parent_id == location_id:
+                raise HTTPException(400, "Un lieu ne peut pas être son propre parent")
+            check_location(payload.parent_id)
+            parent = payload.parent_id
+            seen = {location_id}
+            while parent is not None:
+                if parent in seen:
+                    raise HTTPException(400, "Ce déplacement créerait une boucle de lieux")
+                seen.add(parent)
+                row = conn.execute("SELECT parent_id FROM locations WHERE id = ?", (parent,)).fetchone()
+                parent = row["parent_id"] if row else None
+            conn.execute("UPDATE locations SET parent_id = ? WHERE id = ?", (payload.parent_id, location_id))
+        conn.commit()
+        return {"ok": True}
+
+    @app.delete("/api/locations/{location_id}")
+    async def delete_location(location_id: int):
+        if conn.execute("SELECT 1 FROM locations WHERE id = ?", (location_id,)).fetchone() is None:
+            raise HTTPException(404, "Lieu inconnu")
+        if conn.execute("SELECT 1 FROM locations WHERE parent_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Des sous-lieux dépendent de ce lieu")
+        if conn.execute(
+            "SELECT 1 FROM characters WHERE current_location_id = ? OR home_location_id = ?",
+            (location_id, location_id),
+        ).fetchone():
+            raise HTTPException(400, "Des personnages se trouvent ou habitent ici")
+        if conn.execute("SELECT 1 FROM schedules WHERE location_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Des emplois du temps utilisent ce lieu")
+        if conn.execute("SELECT 1 FROM schedule_overrides WHERE location_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Des exceptions d'emploi du temps utilisent ce lieu")
+        if conn.execute("SELECT 1 FROM sessions WHERE location_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Des sessions se déroulent ici")
+        if conn.execute("SELECT 1 FROM location_history WHERE location_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Ce lieu apparaît dans l'historique des déplacements")
+        if conn.execute("SELECT 1 FROM events WHERE location_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Ce lieu apparaît dans le journal du monde")
+        if conn.execute("SELECT 1 FROM interactions WHERE location_id = ?", (location_id,)).fetchone():
+            raise HTTPException(400, "Ce lieu apparaît dans les interactions enregistrées")
+        conn.execute("DELETE FROM locations WHERE id = ?", (location_id,))
         conn.commit()
         return {"ok": True}
 
