@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=3">
+  <link rel="stylesheet" href="/style.css?v=6">
 </head>
 <body>
   <main class="layout">
@@ -14,6 +14,7 @@
         <div class="role-row">
           <label><input type="radio" name="role" value="user" checked> Mon personnage</label>
           <label><input type="radio" name="role" value="narrator"> Narrateur</label>
+          <label class="duration-row">⏱ <input id="advance-minutes" type="number" min="0" max="43200" placeholder="min"> avance</label>
         </div>
         <div class="input-row">
           <textarea id="content" rows="2" placeholder="Votre message… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)" autofocus></textarea>
@@ -69,6 +70,7 @@
         <textarea id="char-desc" rows="2" placeholder="Description"></textarea>
         <textarea id="char-personality" rows="2" placeholder="Personnalité"></textarea>
         <select id="char-home"></select>
+        <label class="persona-row"><input id="char-is-user" type="checkbox"> C'est mon personnage (persona)</label>
         <button type="submit">Créer</button>
       </form>
 
@@ -87,8 +89,13 @@
 
       <h2>Session</h2>
       <div class="session-row">
-        <select id="character-select"></select>
+        <select id="character-select" multiple title="Ctrl+clic pour plusieurs personnages"></select>
         <button id="new-session-btn">Nouvelle session</button>
+      </div>
+      <p class="muted" id="scene-info"></p>
+      <div class="session-row">
+        <select id="add-participant-select"></select>
+        <button id="add-participant-btn" class="secondary">Ajouter à la scène</button>
       </div>
       <div class="session-row">
         <button id="extract-btn" class="secondary">Extraire les faits</button>
@@ -97,6 +104,6 @@
       <p class="muted" id="llm-url"></p>
     </aside>
   </main>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

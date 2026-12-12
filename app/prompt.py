@@ -25,6 +25,21 @@ def get_character(conn: sqlite3.Connection, character_id: int) -> sqlite3.Row | 
     return conn.execute("SELECT * FROM characters WHERE id = ?", (character_id,)).fetchone()
 
 
+def session_participants(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
+    rows = conn.execute(
+        "SELECT c.* FROM session_characters sc JOIN characters c ON c.id = sc.character_id "
+        "WHERE sc.session_id = ? ORDER BY sc.position, c.id",
+        (session_id,),
+    ).fetchall()
+    if rows:
+        return list(rows)
+    row = conn.execute(
+        "SELECT c.* FROM sessions s JOIN characters c ON c.id = s.character_id WHERE s.id = ?",
+        (session_id,),
+    ).fetchone()
+    return [row] if row else []
+
+
 def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
     if location_id is None:
         return "Inconnu"
@@ -48,6 +63,8 @@ def build_system_prompt(
     world_time: datetime,
     world_rules: str,
     session_id: int | None = None,
+    scene: list[sqlite3.Row] | None = None,
+    persona: sqlite3.Row | None = None,
 ) -> str:
     resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
     location_id = resolved if resolved is not None else character["current_location_id"]
@@ -77,6 +94,28 @@ def build_system_prompt(
         situation += f"\nActivité en cours : {activity}"
     situation += location_desc
     sections.append(situation)
+    others = [c for c in (scene or []) if c["id"] != character["id"]]
+    if persona is not None:
+        line = f"L'utilisateur parle en tant que : {persona['name']}"
+        if persona["description"]:
+            line += f" — {persona['description']}"
+        sections.append(f"## Interlocuteur\n{line}\n")
+    if others:
+        lines = []
+        for other in others:
+            desc = other["description"] or "personnage du monde"
+            lines.append(f"- {other['name']} : {desc}")
+        note = (
+            f"## Scène multi-personnages\n"
+            f"Tu incarnes UNIQUEMENT {character['name']}. Les personnages suivants sont présents "
+            "mais incarnés séparément : ne parle jamais à leur place, ne décris pas leurs "
+            "actions ni leurs pensées.\n"
+            + "\n".join(lines)
+            + "\nDans le transcript, chaque réplique est préfixée par le nom de son auteur. "
+            "Ta propre réplique arrive dans la suite de la conversation : réponds SANS la "
+            "préfixer par un nom.\n"
+        )
+        sections.append(note)
     memories = retrieve_memories(conn, character, world_time, location_id, session_id)
     if memories:
         sections.append(memories)
@@ -105,15 +144,30 @@ def retrieve_memories(
     return format_memories(memories)
 
 
+def strip_speaker_prefix(text: str, names: list[str]) -> str:
+    stripped = text.lstrip()
+    for name in sorted(names, key=len, reverse=True):
+        if stripped.lower().startswith(name.lower()):
+            rest = stripped[len(name):]
+            if rest.lstrip().startswith(":"):
+                return rest.lstrip()[1:].lstrip()
+    return text
+
+
 def build_llm_messages(
     conn: sqlite3.Connection,
     session_id: int,
     system_prompt: str,
     recent_budget_tokens: int,
     chars_per_token: int,
+    speaker: str | None = None,
 ) -> list[dict]:
+    npc_count = sum(1 for p in session_participants(conn, session_id) if not p["is_user"])
+    prefix_names = npc_count > 1
     rows = conn.execute(
-        "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id DESC",
+        "SELECT m.role, m.content, c.name AS char_name FROM messages m "
+        "LEFT JOIN characters c ON c.id = m.character_id "
+        "WHERE m.session_id = ? ORDER BY m.id DESC",
         (session_id,),
     ).fetchall()
     history: list[dict] = []
@@ -122,10 +176,24 @@ def build_llm_messages(
         cost = estimate_tokens(row["content"], chars_per_token)
         if used + cost > recent_budget_tokens:
             break
+        content = row["content"]
         if row["role"] == "narrator":
-            history.append({"role": "user", "content": f"[Narration] {row['content']}"})
+            history.append({"role": "user", "content": f"[Narration] {content}"})
         else:
-            history.append({"role": row["role"], "content": row["content"]})
+            if prefix_names and row["char_name"]:
+                content = f"{row['char_name']} : {content}"
+            history.append({"role": row["role"], "content": content})
         used += cost
     history.reverse()
-    return [{"role": "system", "content": system_prompt}, *history]
+    messages = [{"role": "system", "content": system_prompt}, *history]
+    if speaker:
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    f"Rappel : tu incarnes {speaker}. Réponds uniquement pour {speaker}, "
+                    "en ton nom, sans préfixer ta réplique par un nom."
+                ),
+            }
+        )
+    return messages

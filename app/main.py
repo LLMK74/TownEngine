@@ -13,7 +13,13 @@ from .config import Config, load_config
 from .db import connect, init_world_state
 from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
-from .prompt import build_llm_messages, build_system_prompt, get_character
+from .prompt import (
+    build_llm_messages,
+    build_system_prompt,
+    get_character,
+    session_participants,
+    strip_speaker_prefix,
+)
 from .schedule import advance_world, iso_minutes
 from .skip import (
     build_global_messages,
@@ -33,9 +39,15 @@ class CharacterIn(BaseModel):
     personality: str = ""
     location_id: int | None = None
     home_location_id: int | None = None
+    is_user: bool = False
 
 
 class SessionIn(BaseModel):
+    character_id: int | None = None
+    character_ids: list[int] = Field(default_factory=list)
+
+
+class ParticipantIn(BaseModel):
     character_id: int
 
 
@@ -43,6 +55,7 @@ class ChatIn(BaseModel):
     session_id: int
     role: str = "user"
     content: str = Field(min_length=1)
+    advance_minutes: int | None = Field(default=None, ge=0, le=24 * 60 * 30)
 
 
 class LocationIn(BaseModel):
@@ -121,10 +134,19 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         if payload.home_location_id is not None:
             check_location(payload.home_location_id)
         cursor = conn.execute(
-            "INSERT INTO characters (name, description, personality, current_location_id, home_location_id) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (payload.name, payload.description, payload.personality, payload.location_id, payload.home_location_id),
+            "INSERT INTO characters (name, description, personality, current_location_id, home_location_id, is_user) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                payload.name,
+                payload.description,
+                payload.personality,
+                payload.location_id,
+                payload.home_location_id,
+                1 if payload.is_user else 0,
+            ),
         )
+        if payload.is_user:
+            conn.execute("UPDATE characters SET is_user = 0 WHERE id != ?", (cursor.lastrowid,))
         if payload.location_id is not None:
             conn.execute(
                 "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, ?)",
@@ -135,20 +157,69 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
     @app.post("/api/sessions")
     async def create_session(payload: SessionIn):
+        ids: list[int] = []
+        for cid in [*payload.character_ids, payload.character_id]:
+            if cid is not None and cid not in ids:
+                ids.append(cid)
+        if not ids:
+            raise HTTPException(400, "Au moins un personnage est requis")
+        for cid in ids:
+            if get_character(conn, cid) is None:
+                raise HTTPException(404, "Personnage inconnu")
+        cursor = conn.execute(
+            "INSERT INTO sessions (character_id) VALUES (?)", (ids[0],)
+        )
+        session_id = cursor.lastrowid
+        for position, cid in enumerate(ids):
+            conn.execute(
+                "INSERT INTO session_characters (session_id, character_id, position) VALUES (?, ?, ?)",
+                (session_id, cid, position),
+            )
+        conn.commit()
+        return {"id": session_id}
+
+    @app.get("/api/sessions/{session_id}/characters")
+    async def list_participants(session_id: int):
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
+        rows = conn.execute(
+            "SELECT c.id, c.name, c.is_user FROM session_characters sc "
+            "JOIN characters c ON c.id = sc.character_id "
+            "WHERE sc.session_id = ? ORDER BY sc.position, c.id",
+            (session_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    @app.post("/api/sessions/{session_id}/characters")
+    async def add_participant(session_id: int, payload: ParticipantIn):
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
         if get_character(conn, payload.character_id) is None:
             raise HTTPException(404, "Personnage inconnu")
-        cursor = conn.execute(
-            "INSERT INTO sessions (character_id) VALUES (?)", (payload.character_id,)
-        )
-        conn.commit()
-        return {"id": cursor.lastrowid}
+        already = conn.execute(
+            "SELECT 1 FROM session_characters WHERE session_id = ? AND character_id = ?",
+            (session_id, payload.character_id),
+        ).fetchone()
+        if already is None:
+            position = conn.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM session_characters WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO session_characters (session_id, character_id, position) VALUES (?, ?, ?)",
+                (session_id, payload.character_id, position),
+            )
+            conn.commit()
+        return {"ok": True}
 
     @app.get("/api/sessions/{session_id}/messages")
     async def list_messages(session_id: int):
         if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
             raise HTTPException(404, "Session inconnue")
         rows = conn.execute(
-            "SELECT id, timestamp_world, role, content FROM messages WHERE session_id = ? ORDER BY id",
+            "SELECT m.id, m.timestamp_world, m.role, m.content, c.name AS char_name "
+            "FROM messages m LEFT JOIN characters c ON c.id = m.character_id "
+            "WHERE m.session_id = ? ORDER BY m.id",
             (session_id,),
         ).fetchall()
         return [dict(row) for row in rows]
@@ -402,52 +473,90 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         ).fetchone()
         if session is None:
             raise HTTPException(404, "Session inconnue")
-        character = get_character(conn, session["character_id"])
-        if character is None:
+        participants = session_participants(conn, payload.session_id)
+        if not participants:
             raise HTTPException(404, "Personnage inconnu")
+        persona = next((p for p in participants if p["is_user"]), None)
+        responders = [p for p in participants if not p["is_user"]]
+        if not responders:
+            raise HTTPException(400, "Aucun personnage à incarner dans cette session")
 
         now = clock.now()
+        author_id = persona["id"] if payload.role == "user" and persona is not None else None
         conn.execute(
-            "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, ?, ?)",
-            (payload.session_id, now.isoformat(timespec="minutes"), payload.role, payload.content),
+            "INSERT INTO messages (session_id, timestamp_world, role, content, character_id) VALUES (?, ?, ?, ?, ?)",
+            (payload.session_id, now.isoformat(timespec="minutes"), payload.role, payload.content, author_id),
         )
         conn.commit()
 
-        system_prompt = build_system_prompt(conn, character, now, world_rules(), session_id=payload.session_id)
-        llm_messages = build_llm_messages(
-            conn,
-            payload.session_id,
-            system_prompt,
-            config.recent_budget_tokens,
-            config.chars_per_token,
-        )
+        participant_names = [p["name"] for p in participants]
 
         async def event_stream():
-            collected: list[str] = []
+            saved: list[dict] = []
             yield sse({"type": "start", "world_time": now.isoformat(timespec="minutes")})
-            try:
-                async for delta in app.state.llm.stream_chat(llm_messages):
-                    collected.append(delta)
-                    yield sse({"type": "delta", "text": delta})
-            except LLMError as exc:
-                yield sse({"type": "error", "message": str(exc)})
-                return
-            content = "".join(collected)
-            new_time = clock.advance(config.minutes_per_message)
-            cursor = conn.execute(
-                "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, 'assistant', ?)",
-                (payload.session_id, new_time.isoformat(timespec="minutes"), content),
-            )
-            conn.commit()
+            for responder in responders:
+                system_prompt = build_system_prompt(
+                    conn,
+                    responder,
+                    clock.now(),
+                    world_rules(),
+                    session_id=payload.session_id,
+                    scene=participants,
+                    persona=persona,
+                )
+                llm_messages = build_llm_messages(
+                    conn,
+                    payload.session_id,
+                    system_prompt,
+                    config.recent_budget_tokens,
+                    config.chars_per_token,
+                    speaker=responder["name"] if len(responders) > 1 else None,
+                )
+                yield sse(
+                    {
+                        "type": "char_start",
+                        "character": responder["name"],
+                        "character_id": responder["id"],
+                    }
+                )
+                collected: list[str] = []
+                try:
+                    async for delta in app.state.llm.stream_chat(llm_messages):
+                        collected.append(delta)
+                        yield sse({"type": "delta", "character": responder["name"], "text": delta})
+                except LLMError as exc:
+                    yield sse({"type": "error", "character": responder["name"], "message": str(exc)})
+                    continue
+                content = strip_speaker_prefix("".join(collected), participant_names)
+                cursor = conn.execute(
+                    "INSERT INTO messages (session_id, timestamp_world, role, content, character_id) "
+                    "VALUES (?, ?, 'assistant', ?, ?)",
+                    (
+                        payload.session_id,
+                        clock.now().isoformat(timespec="minutes"),
+                        content,
+                        responder["id"],
+                    ),
+                )
+                conn.commit()
+                saved.append(
+                    {
+                        "id": cursor.lastrowid,
+                        "timestamp_world": clock.now().isoformat(timespec="minutes"),
+                        "role": "assistant",
+                        "content": content,
+                        "char_name": responder["name"],
+                    }
+                )
+            if payload.advance_minutes is not None:
+                advance_by = payload.advance_minutes
+            else:
+                advance_by = config.minutes_per_message
+            new_time = clock.advance(advance_by)
             yield sse(
                 {
                     "type": "done",
-                    "message": {
-                        "id": cursor.lastrowid,
-                        "timestamp_world": new_time.isoformat(timespec="minutes"),
-                        "role": "assistant",
-                        "content": content,
-                    },
+                    "messages": saved,
                     "world_time": new_time.isoformat(timespec="minutes"),
                 }
             )
