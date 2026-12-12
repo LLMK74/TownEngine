@@ -288,17 +288,19 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         t0 = clock.now()
         t1 = t0 + timedelta(minutes=payload.minutes)
-        try:
-            await librarian_extract(conn, app.state.llm, payload.session_id, config.llm_model)
-        except Exception:
-            pass
-        moves = advance_world(conn, t0, t1)
-        clock.set(t1)
-        skip_messages = build_skip_messages(conn, moves, t0, t1)
 
         async def event_stream():
             collected: list[str] = []
             yield sse({"type": "start", "world_time": iso_minutes(t0)})
+            yield sse({"type": "status", "text": "Extraction des faits de la discussion…"})
+            try:
+                await librarian_extract(conn, app.state.llm, payload.session_id, config.llm_model)
+            except Exception:
+                pass
+            yield sse({"type": "status", "text": "Simulation des déplacements…"})
+            moves = advance_world(conn, t0, t1)
+            clock.set(t1)
+            skip_messages = build_skip_messages(conn, moves, t0, t1)
             try:
                 async for delta in app.state.llm.stream_chat(skip_messages):
                     collected.append(delta)
@@ -337,19 +339,21 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         t0 = clock.now()
         t1 = t0 + timedelta(minutes=payload.minutes)
-        for session in conn.execute("SELECT id FROM sessions").fetchall():
-            try:
-                await librarian_extract(conn, app.state.llm, session["id"], config.llm_model)
-            except Exception:
-                pass
-        moves = advance_world(conn, t0, t1)
-        clock.set(t1)
-        meetings = find_copresence(moves)
-        global_messages = build_global_messages(conn, moves, meetings, t0, t1)
 
         async def event_stream():
             collected: list[str] = []
             yield sse({"type": "start", "world_time": iso_minutes(t0)})
+            yield sse({"type": "status", "text": "Extraction des faits de toutes les sessions…"})
+            for session in conn.execute("SELECT id FROM sessions").fetchall():
+                try:
+                    await librarian_extract(conn, app.state.llm, session["id"], config.llm_model)
+                except Exception:
+                    pass
+            yield sse({"type": "status", "text": "Simulation des déplacements du monde…"})
+            moves = advance_world(conn, t0, t1)
+            clock.set(t1)
+            meetings = find_copresence(moves)
+            global_messages = build_global_messages(conn, moves, meetings, t0, t1)
             yield sse({"type": "status", "text": "Simulation du monde en cours…"})
             try:
                 async for delta in app.state.llm.stream_chat(global_messages):

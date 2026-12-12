@@ -425,6 +425,7 @@ $("skip-form").addEventListener("submit", async (event) => {
   if (!minutes) return;
   const global = $("skip-global").checked;
   $("skip-btn").disabled = true;
+  $("session-status").textContent = "Simulation en cours…";
   let pendingBody = null;
   try {
     await streamSSE(
@@ -454,6 +455,7 @@ $("skip-form").addEventListener("submit", async (event) => {
     addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
   } finally {
     $("skip-btn").disabled = false;
+    $("session-status").textContent = "";
   }
 });
 
