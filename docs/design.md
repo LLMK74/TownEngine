@@ -90,3 +90,50 @@ une mutation à la main.
   que le monde change hors écran. Le skip local produit des mutations ciblées sur les personnages
   de la scène ; le skip global peut en produire pour tous.
 - `schedule_override` est requis dès M1 (sinon un perso enlevé continuerait d'aller au bureau).
+
+## Mondes multiples (décisions livrées)
+
+Un monde = une base SQLite + une horloge + des règles. Décisions :
+
+- **Registre explicite** (`data/worlds.json`) plutôt que convention de fichiers : noms libres,
+  slug uniquement pour le nom de fichier, base héritée `data/townengine.db` enregistrée
+  automatiquement au premier lancement (zéro migration pour l'utilisateur).
+- **Changement de monde à chaud** : rebind de `(conn, clock)` dans la factory `create_app` ; les
+  routes lisent la variable à l'appel. Pas de multi-utilisateur : le monde courant est global au
+  serveur, persisté dans le registre.
+- **Règles par monde, dans la base** (table `world_rules`) : elles font partie de la définition du
+  monde, pas de la config. Le fichier `data/world_rules.md` (M0) n'est plus qu'une source
+  d'import initial. Elles restent injectées dans le prompt du chat.
+- **Duplication = définition sans partie jouée** : lieux, personnages (positions actuelles
+  ré-ancrées au départ de la nouvelle timeline), schedules, overrides, traits, relations et
+  règles sont copiés ; sessions, messages, journal, interactions et mutations ne le sont pas.
+  Les ids sont préservés pour garder les références internes cohérentes.
+- La session restaurée par le navigateur est liée au monde (clé `townengine_world` dans
+  `localStorage`) : jamais de reprise croisée entre mondes.
+
+## Création assistée de personnage (décisions livrées)
+
+L'utilisateur donne les gros traits ; deux appels LLM :
+
+1. **Recherche** : le modèle examine l'état du monde (personnages + positions, lieux avec
+   hiérarchie, schedules, faits récents du journal) et produit des notes d'intégration.
+2. **Création** : enrichi des notes, il produit le JSON complet — description, personnalité,
+   domicile (réutilisé si existant, sinon créé avec parent), schedules (lieux existants
+   uniquement, couvrant travail + retour domicile), relations (personnages existants uniquement,
+   status court, détail dans la note) et une intro inscrite au journal du monde.
+
+Toute l'application passe par `apply_mutation` : mêmes validations, même journal, rejets tracés.
+Si l'appel de recherche échoue, la création continue sans notes.
+
+## UI (décisions livrées)
+
+- Panneau gauche toujours visible : horloge + contrôles de temps, onglets Scène / Lieux /
+  Personnages / Journal / Session.
+- Les fiches détaillées vivent dans l'écran principal, pas dans le panneau (trop étroit) :
+  clic sur un personnage → fiche en deux colonnes (infos à gauche, emploi du temps + exceptions à
+  droite), retour au chat par bouton.
+- Gestion des mondes : page indépendante (`/worlds.html`), pas une popup — liste, ouverture,
+  création, édition des règles de chaque monde, duplication.
+
+La référence technique complète (modules, tables, endpoints, conventions) est dans
+[architecture.md](architecture.md).
