@@ -39,6 +39,7 @@ async function loadState() {
   const res = await fetch("/api/state");
   const state = await res.json();
   $("world-time").textContent = formatTime(state.world_time);
+  $("world-name").textContent = state.world ? `Monde : ${state.world}` : "";
   $("llm-url").textContent = `LLM : ${state.llm_url}`;
   const list = $("characters");
   const select = $("character-select");
@@ -100,6 +101,64 @@ function switchView(name) {
 
 document.querySelectorAll(".panel-tabs button").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+async function loadWorlds() {
+  const res = await fetch("/api/worlds");
+  const data = await res.json();
+  const list = $("world-list");
+  list.innerHTML = "";
+  for (const w of data.worlds) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = w.name;
+    if (w.name === data.current) name.classList.add("current");
+    const time = document.createElement("span");
+    time.className = "loc";
+    time.textContent = w.world_time ? formatTime(w.world_time) : "vide";
+    const btn = document.createElement("button");
+    btn.textContent = w.name === data.current ? "Ouvert" : "Ouvrir";
+    btn.disabled = w.name === data.current;
+    btn.addEventListener("click", () => switchWorld("/api/worlds/open", { name: w.name }));
+    li.append(name, time, btn);
+    list.appendChild(li);
+  }
+}
+
+async function switchWorld(url, body) {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("session-status").textContent = `⚠️ Monde : ${data.detail || res.statusText}`;
+      return;
+    }
+    sessionId = null;
+    localStorage.removeItem("townengine_session");
+    messagesEl.innerHTML = "";
+    $("session-status").textContent = `Monde « ${data.name} » ouvert.`;
+    $("world-screen").classList.add("hidden");
+    await refresh();
+  } catch (err) {
+    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
+}
+
+$("worlds-btn").addEventListener("click", () => {
+  $("world-screen").classList.remove("hidden");
+  loadWorlds();
+});
+
+$("world-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = $("world-name-input").value.trim();
+  if (!name) return;
+  $("world-name-input").value = "";
+  await switchWorld("/api/worlds", { name });
 });
 
 $("goto-session-btn").addEventListener("click", () => switchView("session"));

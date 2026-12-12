@@ -32,6 +32,7 @@ from .skip import (
     parse_global_reply,
     record_global_interactions,
 )
+from .worlds import bootstrap, load_registry, save_registry, unique_path, world_entries
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -112,13 +113,32 @@ class MutateIn(BaseModel):
     session_id: int | None = None
 
 
+class WorldIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class WorldOpenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
 def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     app = FastAPI(title="TownEngine")
-    conn = connect(config.db_path)
-    init_world_state(conn, config.world_start_time)
-    clock = Clock(conn)
-    app.state.conn = conn
-    app.state.clock = clock
+    worlds_dir = config.base_dir / "data" / "worlds"
+    worlds_file = config.base_dir / "data" / "worlds.json"
+    registry = bootstrap(config.base_dir, worlds_file, config.db_path)
+    conn = None
+    clock = None
+
+    def open_world_file(path: Path, name: str) -> None:
+        nonlocal conn, clock
+        conn = connect(path)
+        init_world_state(conn, config.world_start_time)
+        clock = Clock(conn)
+        app.state.conn = conn
+        app.state.clock = clock
+        app.state.world_name = name
+
+    open_world_file(config.base_dir / registry["worlds"][registry["current"]], registry["current"])
     app.state.config = config
     app.state.llm = llm or LLMClient(config.llm_url, config.llm_model)
 
@@ -136,6 +156,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         ).fetchall()
         return {
             "world_time": clock.now().isoformat(timespec="minutes"),
+            "world": app.state.world_name,
             "characters": [dict(row) for row in characters],
             "llm_url": config.llm_url,
         }
@@ -669,6 +690,37 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 record_rejected(conn, entry, now, info, None, None, config.llm_model)
         conn.commit()
         return {"applied": applied, "rejected": rejected}
+
+    @app.get("/api/worlds")
+    async def list_worlds():
+        reg = load_registry(worlds_file)
+        return {"current": reg.get("current"), "worlds": world_entries(config.base_dir, reg)}
+
+    @app.post("/api/worlds")
+    async def create_world(payload: WorldIn):
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(400, "Nom requis")
+        reg = load_registry(worlds_file)
+        if name in reg["worlds"]:
+            raise HTTPException(400, "Un monde porte déjà ce nom")
+        path = unique_path(worlds_dir, name)
+        open_world_file(path, name)
+        reg["worlds"][name] = str(path.relative_to(config.base_dir))
+        reg["current"] = name
+        save_registry(worlds_file, reg)
+        return {"name": name, "world_time": clock.now().isoformat(timespec="minutes")}
+
+    @app.post("/api/worlds/open")
+    async def open_world(payload: WorldOpenIn):
+        reg = load_registry(worlds_file)
+        rel = reg.get("worlds", {}).get(payload.name)
+        if rel is None:
+            raise HTTPException(404, "Monde inconnu")
+        open_world_file(config.base_dir / rel, payload.name)
+        reg["current"] = payload.name
+        save_registry(worlds_file, reg)
+        return {"name": payload.name, "world_time": clock.now().isoformat(timespec="minutes")}
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
