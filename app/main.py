@@ -13,10 +13,12 @@ from .config import Config, load_config
 from .db import connect, init_world_state
 from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
+from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
 from .prompt import (
     build_llm_messages,
     build_system_prompt,
     get_character,
+    location_path,
     session_participants,
     strip_speaker_prefix,
 )
@@ -45,6 +47,7 @@ class CharacterIn(BaseModel):
 class SessionIn(BaseModel):
     character_id: int | None = None
     character_ids: list[int] = Field(default_factory=list)
+    location_id: int | None = None
 
 
 class ParticipantIn(BaseModel):
@@ -96,6 +99,11 @@ class SkipIn(BaseModel):
 
 class SkipGlobalIn(BaseModel):
     minutes: int = Field(gt=0, le=24 * 60 * 30)
+    session_id: int | None = None
+
+
+class MutateIn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
     session_id: int | None = None
 
 
@@ -166,8 +174,11 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         for cid in ids:
             if get_character(conn, cid) is None:
                 raise HTTPException(404, "Personnage inconnu")
+        if payload.location_id is not None:
+            check_location(payload.location_id)
         cursor = conn.execute(
-            "INSERT INTO sessions (character_id) VALUES (?)", (ids[0],)
+            "INSERT INTO sessions (character_id, location_id) VALUES (?, ?)",
+            (ids[0], payload.location_id),
         )
         session_id = cursor.lastrowid
         for position, cid in enumerate(ids):
@@ -177,6 +188,18 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
         conn.commit()
         return {"id": session_id}
+
+    @app.get("/api/sessions/{session_id}")
+    async def get_session(session_id: int):
+        session = conn.execute(
+            "SELECT s.id, s.character_id, s.location_id, l.name AS location_name "
+            "FROM sessions s LEFT JOIN locations l ON l.id = s.location_id "
+            "WHERE s.id = ?",
+            (session_id,),
+        ).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session inconnue")
+        return dict(session)
 
     @app.get("/api/sessions/{session_id}/characters")
     async def list_participants(session_id: int):
@@ -210,6 +233,17 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 (session_id, payload.character_id, position),
             )
             conn.commit()
+        return {"ok": True}
+
+    @app.delete("/api/sessions/{session_id}/characters/{character_id}")
+    async def remove_participant(session_id: int, character_id: int):
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
+        conn.execute(
+            "DELETE FROM session_characters WHERE session_id = ? AND character_id = ?",
+            (session_id, character_id),
+        )
+        conn.commit()
         return {"ok": True}
 
     @app.get("/api/sessions/{session_id}/messages")
@@ -480,6 +514,11 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         responders = [p for p in participants if not p["is_user"]]
         if not responders:
             raise HTTPException(400, "Aucun personnage à incarner dans cette session")
+        scene_location = (
+            location_path(conn, session["location_id"])
+            if session["location_id"] is not None
+            else None
+        )
 
         now = clock.now()
         author_id = persona["id"] if payload.role == "user" and persona is not None else None
@@ -503,6 +542,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     session_id=payload.session_id,
                     scene=participants,
                     persona=persona,
+                    scene_location=scene_location,
                 )
                 llm_messages = build_llm_messages(
                     conn,
@@ -562,6 +602,44 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    @app.post("/api/mutate")
+    async def mutate(payload: MutateIn):
+        if payload.session_id is not None and conn.execute(
+            "SELECT 1 FROM sessions WHERE id = ?", (payload.session_id,)
+        ).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
+        now = clock.now().isoformat(timespec="minutes")
+        messages = build_mutator_messages(conn, payload.instruction, now)
+        collected: list[str] = []
+        try:
+            async for delta in app.state.llm.stream_chat(messages):
+                collected.append(delta)
+        except LLMError as exc:
+            raise HTTPException(502, f"LLM injoignable : {exc}")
+        characters = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM characters").fetchall()
+        }
+        locations = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM locations").fetchall()
+        }
+        applied: list[str] = []
+        rejected: list[str] = []
+        for entry in parse_mutation_list("".join(collected)):
+            ok, info = apply_mutation(conn, entry, characters, locations, now, None, None, config.llm_model)
+            if ok:
+                applied.append(info)
+                locations = {
+                    row["name"].lower(): row["id"]
+                    for row in conn.execute("SELECT id, name FROM locations").fetchall()
+                }
+            else:
+                rejected.append(f"{entry.get('kind')} : {info}")
+                record_rejected(conn, entry, now, info, None, None, config.llm_model)
+        conn.commit()
+        return {"applied": applied, "rejected": rejected}
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

@@ -67,7 +67,7 @@ def run(coro):
 def test_extract_creates_memories_with_provenance(tmp_path):
     conn, mira, jane, bar, session = make_world(tmp_path)
     counts = run(extract(conn, ScriptedLLM(LIBRARIAN_JSON), session, "test-model"))
-    assert counts == {"interactions": 1, "events": 1, "processed": 2}
+    assert counts == {"interactions": 1, "events": 1, "mutations": 0, "mutations_rejected": 0, "processed": 2}
 
     interaction = conn.execute("SELECT * FROM interactions").fetchone()
     assert interaction["character_ids"] == f"{min(mira, jane)},{max(mira, jane)}"
@@ -95,7 +95,7 @@ def test_extract_is_incremental(tmp_path):
 def test_extract_tolerates_garbage_output(tmp_path):
     conn, mira, jane, bar, session = make_world(tmp_path)
     counts = run(extract(conn, ScriptedLLM("Je ne peux pas répondre en JSON."), session, "m"))
-    assert counts == {"interactions": 0, "events": 0, "processed": 2}
+    assert counts == {"interactions": 0, "events": 0, "mutations": 0, "mutations_rejected": 0, "processed": 2}
     assert conn.execute("SELECT last_extracted_id FROM sessions WHERE id = ?", (session,)).fetchone()["last_extracted_id"] == 2
 
 

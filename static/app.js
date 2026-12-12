@@ -57,6 +57,8 @@ async function loadState() {
     const li = document.createElement("li");
     li.className = "character-item";
     const name = document.createElement("span");
+    const tone = locationTone(c.current_location_id);
+    if (tone) name.classList.add(tone);
     name.textContent = c.is_user ? `${c.name} (toi)` : c.name;
     const loc = document.createElement("span");
     loc.className = "loc";
@@ -73,15 +75,39 @@ async function loadState() {
     opt.textContent = c.name;
     select.appendChild(opt);
   }
-  updateParticipantSelect(npcs);
+  updateParticipantSelect(state.characters);
 }
 
 let sceneMembers = [];
+let sceneLocationId = null;
 
-function updateParticipantSelect(npcs) {
+function locationTone(locId) {
+  if (sceneLocationId == null || locId == null) return "";
+  if (locId === sceneLocationId) return "here";
+  const ref = locations.find((l) => l.id === sceneLocationId);
+  if (ref && ref.parent_id === locId) return "near";
+  return "";
+}
+
+function switchView(name) {
+  document.querySelectorAll(".panel-tabs button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === name);
+  });
+  document.querySelectorAll(".panel-view").forEach((view) => {
+    view.classList.toggle("hidden", view.id !== `view-${name}`);
+  });
+}
+
+document.querySelectorAll(".panel-tabs button").forEach((btn) => {
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+$("goto-session-btn").addEventListener("click", () => switchView("session"));
+
+function updateParticipantSelect(characters) {
   const addSelect = $("add-participant-select");
   addSelect.innerHTML = "";
-  const others = npcs.filter((c) => !sceneMembers.some((m) => m.id === c.id));
+  const others = characters.filter((c) => !sceneMembers.some((m) => m.id === c.id));
   if (!sessionId || others.length === 0) {
     addSelect.disabled = true;
     $("add-participant-btn").disabled = true;
@@ -92,7 +118,7 @@ function updateParticipantSelect(npcs) {
   for (const c of others) {
     const opt = document.createElement("option");
     opt.value = c.id;
-    opt.textContent = c.name;
+    opt.textContent = c.is_user ? `${c.name} (toi)` : c.name;
     addSelect.appendChild(opt);
   }
 }
@@ -100,7 +126,11 @@ function updateParticipantSelect(npcs) {
 async function loadParticipants() {
   if (!sessionId) {
     sceneMembers = [];
+    sceneLocationId = null;
     $("scene-info").textContent = "";
+    $("scene-location").textContent = "";
+    $("scene-empty").classList.remove("hidden");
+    $("scene-active").classList.add("hidden");
     updateParticipantSelect([]);
     return;
   }
@@ -108,12 +138,46 @@ async function loadParticipants() {
   if (!res.ok) return;
   sceneMembers = await res.json();
   $("scene-info").textContent = `Scène : ${sceneMembers.map((m) => m.name).join(", ")}`;
+  const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
+  sceneLocationId = session.location_id;
+  $("scene-location").textContent = session.location_name
+    ? `Lieu : ${session.location_name}`
+    : "";
+  $("scene-empty").classList.toggle("hidden", sceneMembers.length > 0);
+  $("scene-active").classList.toggle("hidden", sceneMembers.length === 0);
   const state = await (await fetch("/api/state")).json();
-  updateParticipantSelect(state.characters.filter((c) => !c.is_user));
+  const byId = Object.fromEntries(state.characters.map((c) => [c.id, c]));
+  const list = $("scene-members");
+  list.innerHTML = "";
+  for (const m of sceneMembers) {
+    const li = document.createElement("li");
+    li.className = "character-item";
+    const name = document.createElement("span");
+    const tone = locationTone(byId[m.id]?.current_location_id);
+    if (tone) name.classList.add(tone);
+    name.textContent = m.is_user ? `${m.name} (toi)` : m.name;
+    const loc = document.createElement("span");
+    loc.className = "loc";
+    loc.textContent = byId[m.id]?.location_name || "lieu inconnu";
+    const del = document.createElement("button");
+    del.className = "member-remove";
+    del.textContent = "✕";
+    del.title = "Retirer de la scène";
+    del.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await fetch(`/api/sessions/${sessionId}/characters/${m.id}`, { method: "DELETE" });
+      await loadParticipants();
+    });
+    li.append(name, loc, del);
+    li.addEventListener("click", () => selectCharacter(m.id, m.name));
+    list.appendChild(li);
+  }
+  updateParticipantSelect(state.characters);
 }
 
 function selectCharacter(id, name) {
   selectedCharacterId = id;
+  switchView("characters");
   $("schedule-editor").classList.remove("hidden");
   $("schedule-title").textContent = `Emploi du temps — ${name}`;
   loadState().then(loadSchedules);
@@ -127,6 +191,16 @@ async function loadLocations() {
 }
 
 function fillParentSelects() {
+  const sessionLoc = $("session-location");
+  const current = sessionLoc.value;
+  sessionLoc.innerHTML = '<option value="">Aucun (scène floue)</option>';
+  for (const l of locations) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.name;
+    sessionLoc.appendChild(opt);
+  }
+  sessionLoc.value = current;
   for (const [selectId, withRoot] of [["loc-parent", true], ["sched-location", false], ["ov-location", false]]) {
     const select = $(selectId);
     const previous = select.value;
@@ -312,7 +386,10 @@ async function loadEvents() {
     fetch("/api/events?limit=20"),
     fetch("/api/interactions?limit=20"),
   ]);
-  const events = (await eventsRes.json()).map((e) => ({ ...e, tag: e.kind === "skip" ? "⏩" : "📌" }));
+  const events = (await eventsRes.json()).map((e) => ({
+    ...e,
+    tag: e.kind === "skip" || e.kind === "skip_global" ? "⏩" : e.kind === "mutation" ? "🔧" : "📌",
+  }));
   const interactions = (await interactionsRes.json()).map((i) => ({ ...i, tag: "💬" }));
   const merged = [...events, ...interactions].sort(
     (a, b) => (b.timestamp_world + "" + (b.id ?? 0)).localeCompare(a.timestamp_world + "" + (a.id ?? 0))
@@ -325,9 +402,40 @@ async function loadEvents() {
       ? `${formatTime(e.timestamp_world)} → ${formatTime(e.time_end)}`
       : formatTime(e.timestamp_world);
     li.textContent = `${e.tag} ${period} — ${e.summary}`;
+    li.title = "Cliquer pour demander une mutation au LLM";
+    li.addEventListener("click", () => askMutation(e.summary));
     list.appendChild(li);
   }
 }
+
+async function askMutation(prefill = "") {
+  const instruction = prompt("Quelle modification du monde ?", prefill);
+  if (!instruction) return;
+  $("session-status").textContent = "Mutation en cours…";
+  try {
+    const res = await fetch("/api/mutate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction, session_id: sessionId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("session-status").textContent = `⚠️ Mutation : ${data.detail || res.statusText}`;
+      return;
+    }
+    const parts = [];
+    if (data.applied.length) parts.push(`appliquée(s) : ${data.applied.join(" ; ")}`);
+    if (data.rejected.length) parts.push(`rejetée(s) : ${data.rejected.join(" ; ")}`);
+    $("session-status").textContent = parts.length
+      ? `Mutation — ${parts.join(" | ")} |`
+      : "Mutation : rien à appliquer.";
+    await refresh();
+  } catch (err) {
+    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
+}
+
+$("mutate-btn").addEventListener("click", () => askMutation());
 
 $("extract-btn").addEventListener("click", async () => {
   if (!sessionId) {
@@ -344,7 +452,8 @@ $("extract-btn").addEventListener("click", async () => {
       return;
     }
     const data = await res.json();
-    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s) (${data.processed} message(s) analysés).`;
+    const rejected = data.mutations_rejected ? `, ${data.mutations_rejected} rejetée(s)` : "";
+    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s), ${data.mutations || 0} mutation(s)${rejected} (${data.processed} message(s) analysés).`;
     await loadEvents();
   } catch (err) {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
@@ -383,7 +492,10 @@ async function startSession() {
   const res = await fetch("/api/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ character_ids: ids }),
+    body: JSON.stringify({
+      character_ids: ids,
+      location_id: $("session-location").value ? Number($("session-location").value) : null,
+    }),
   });
   const data = await res.json();
   sessionId = data.id;
@@ -391,6 +503,7 @@ async function startSession() {
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
   await loadParticipants();
+  switchView("scene");
 }
 
 $("add-participant-btn").addEventListener("click", async () => {
