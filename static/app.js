@@ -308,6 +308,18 @@ async function loadCharacterDetail() {
       : `Actuellement : ${here}`;
   $("detail-description").textContent = c.description || "—";
   $("detail-personality").textContent = c.personality || "—";
+  $("detail-edit-name").value = c.name || "";
+  $("detail-edit-description").value = c.description || "";
+  $("detail-edit-personality").value = c.personality || "";
+  const editHome = $("detail-edit-home");
+  editHome.innerHTML = '<option value="">—</option>';
+  for (const l of locations) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.name;
+    editHome.appendChild(opt);
+  }
+  editHome.value = c.home_location_id ?? "";
 }
 
 async function loadLocations() {
@@ -343,6 +355,51 @@ function fillParentSelects() {
   }
 }
 
+$("detail-edit").addEventListener("click", () => {
+  $("detail-edit-form").classList.toggle("hidden");
+});
+
+$("detail-edit-cancel").addEventListener("click", () => {
+  $("detail-edit-form").classList.add("hidden");
+});
+
+$("detail-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedCharacterId) return;
+  const res = await fetch(`/api/characters/${selectedCharacterId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: $("detail-edit-name").value.trim(),
+      description: $("detail-edit-description").value,
+      personality: $("detail-edit-personality").value,
+      home_location_id: $("detail-edit-home").value ? Number($("detail-edit-home").value) : null,
+    }),
+  });
+  if (!res.ok) {
+    const detail = (await res.json()).detail || res.statusText;
+    alert(`Modification impossible : ${detail}`);
+    return;
+  }
+  $("detail-edit-form").classList.add("hidden");
+  await refresh();
+  loadCharacterDetail();
+});
+
+$("detail-delete").addEventListener("click", async () => {
+  if (!selectedCharacterId) return;
+  if (!confirm(`Supprimer ${$("detail-name").textContent} ?`)) return;
+  const res = await fetch(`/api/characters/${selectedCharacterId}`, { method: "DELETE" });
+  if (!res.ok) {
+    const detail = (await res.json()).detail || res.statusText;
+    alert(`Suppression impossible : ${detail}`);
+    return;
+  }
+  selectedCharacterId = null;
+  showChat();
+  await refresh();
+});
+
 function renderLocationTree() {
   const container = $("location-tree");
   container.innerHTML = "";
@@ -371,7 +428,40 @@ function renderLocationTree() {
         $("loc-parent").value = l.id;
         $("loc-name").focus();
       });
-      actions.appendChild(addBtn);
+      const editBtn = document.createElement("button");
+      editBtn.textContent = "✎";
+      editBtn.title = "Modifier";
+      editBtn.addEventListener("click", async () => {
+        const name = prompt("Nom du lieu", l.name);
+        if (name === null) return;
+        const description = prompt("Description", l.description || "");
+        if (description === null) return;
+        const res = await fetch(`/api/locations/${l.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.trim() || l.name, description }),
+        });
+        if (!res.ok) {
+          const detail = (await res.json()).detail || res.statusText;
+          alert(`Modification impossible : ${detail}`);
+          return;
+        }
+        await loadLocations();
+      });
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "✕";
+      delBtn.title = "Supprimer";
+      delBtn.addEventListener("click", async () => {
+        if (!confirm(`Supprimer le lieu « ${l.name} » ?`)) return;
+        const res = await fetch(`/api/locations/${l.id}`, { method: "DELETE" });
+        if (!res.ok) {
+          const detail = (await res.json()).detail || res.statusText;
+          alert(`Suppression impossible : ${detail}`);
+          return;
+        }
+        await loadLocations();
+      });
+      actions.append(editBtn, delBtn, addBtn);
       row.appendChild(actions);
       container.appendChild(row);
       walk(l.id, depth + 1);

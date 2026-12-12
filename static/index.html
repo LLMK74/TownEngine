@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=22">
+  <link rel="stylesheet" href="/style.css?v=23">
 </head>
 <body>
   <main class="layout">
@@ -158,9 +158,24 @@
           </form>
           </div>
         </div>
+        <div class="detail-actions">
+          <button type="button" id="detail-edit" class="secondary">Modifier</button>
+          <button type="button" id="detail-delete" class="secondary">Supprimer</button>
+        </div>
+        <form id="detail-edit-form" class="char-form hidden">
+          <h3>Modifier le personnage</h3>
+          <input id="detail-edit-name" placeholder="Nom" required>
+          <textarea id="detail-edit-description" rows="2" placeholder="Description"></textarea>
+          <textarea id="detail-edit-personality" rows="2" placeholder="Personnalité"></textarea>
+          <select id="detail-edit-home"></select>
+          <div class="session-row">
+            <button type="submit">Enregistrer</button>
+            <button type="button" id="detail-edit-cancel" class="secondary">Annuler</button>
+          </div>
+        </form>
       </div>
     </section>
   </main>
-  <script src="/app.js?v=22"></script>
+  <script src="/app.js?v=23"></script>
 </body>
 </html>
