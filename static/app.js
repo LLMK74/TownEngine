@@ -402,9 +402,40 @@ async function loadEvents() {
       ? `${formatTime(e.timestamp_world)} → ${formatTime(e.time_end)}`
       : formatTime(e.timestamp_world);
     li.textContent = `${e.tag} ${period} — ${e.summary}`;
+    li.title = "Cliquer pour demander une mutation au LLM";
+    li.addEventListener("click", () => askMutation(e.summary));
     list.appendChild(li);
   }
 }
+
+async function askMutation(prefill = "") {
+  const instruction = prompt("Quelle modification du monde ?", prefill);
+  if (!instruction) return;
+  $("session-status").textContent = "Mutation en cours…";
+  try {
+    const res = await fetch("/api/mutate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction, session_id: sessionId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("session-status").textContent = `⚠️ Mutation : ${data.detail || res.statusText}`;
+      return;
+    }
+    const parts = [];
+    if (data.applied.length) parts.push(`appliquée(s) : ${data.applied.join(" ; ")}`);
+    if (data.rejected.length) parts.push(`rejetée(s) : ${data.rejected.join(" ; ")}`);
+    $("session-status").textContent = parts.length
+      ? `Mutation — ${parts.join(" | ")} |`
+      : "Mutation : rien à appliquer.";
+    await refresh();
+  } catch (err) {
+    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
+}
+
+$("mutate-btn").addEventListener("click", () => askMutation());
 
 $("extract-btn").addEventListener("click", async () => {
   if (!sessionId) {
@@ -421,7 +452,8 @@ $("extract-btn").addEventListener("click", async () => {
       return;
     }
     const data = await res.json();
-    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s), ${data.mutations || 0} mutation(s) (${data.processed} message(s) analysés).`;
+    const rejected = data.mutations_rejected ? `, ${data.mutations_rejected} rejetée(s)` : "";
+    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s), ${data.mutations || 0} mutation(s)${rejected} (${data.processed} message(s) analysés).`;
     await loadEvents();
   } catch (err) {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;

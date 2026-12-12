@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
-from .mutator import MUTATOR_VERSION, apply_mutation
+from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected
 from .schedule import iso_minutes
 
 LIBRARIAN_VERSION = 1
@@ -187,10 +187,11 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         created_events += 1
 
     applied_mutations = 0
+    rejected_mutations = 0
     for entry in data.get("mutations", []):
         if not isinstance(entry, dict):
             continue
-        ok = apply_mutation(
+        ok, info = apply_mutation(
             conn,
             entry,
             characters,
@@ -206,6 +207,12 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
                 row["name"].lower(): row["id"]
                 for row in conn.execute("SELECT id, name FROM locations").fetchall()
             }
+        else:
+            rejected_mutations += 1
+            record_rejected(
+                conn, entry, rows[-1]["timestamp_world"], info,
+                rows[0]["id"], rows[-1]["id"], model,
+            )
 
     conn.execute(
         "UPDATE sessions SET last_extracted_id = ? WHERE id = ?",
@@ -216,5 +223,6 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         "interactions": created_interactions,
         "events": created_events,
         "mutations": applied_mutations,
+        "mutations_rejected": rejected_mutations,
         "processed": len(rows),
     }

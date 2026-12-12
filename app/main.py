@@ -13,6 +13,7 @@ from .config import Config, load_config
 from .db import connect, init_world_state
 from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
+from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
 from .prompt import (
     build_llm_messages,
     build_system_prompt,
@@ -98,6 +99,11 @@ class SkipIn(BaseModel):
 
 class SkipGlobalIn(BaseModel):
     minutes: int = Field(gt=0, le=24 * 60 * 30)
+    session_id: int | None = None
+
+
+class MutateIn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
     session_id: int | None = None
 
 
@@ -596,6 +602,44 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    @app.post("/api/mutate")
+    async def mutate(payload: MutateIn):
+        if payload.session_id is not None and conn.execute(
+            "SELECT 1 FROM sessions WHERE id = ?", (payload.session_id,)
+        ).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
+        now = clock.now().isoformat(timespec="minutes")
+        messages = build_mutator_messages(conn, payload.instruction, now)
+        collected: list[str] = []
+        try:
+            async for delta in app.state.llm.stream_chat(messages):
+                collected.append(delta)
+        except LLMError as exc:
+            raise HTTPException(502, f"LLM injoignable : {exc}")
+        characters = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM characters").fetchall()
+        }
+        locations = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM locations").fetchall()
+        }
+        applied: list[str] = []
+        rejected: list[str] = []
+        for entry in parse_mutation_list("".join(collected)):
+            ok, info = apply_mutation(conn, entry, characters, locations, now, None, None, config.llm_model)
+            if ok:
+                applied.append(info)
+                locations = {
+                    row["name"].lower(): row["id"]
+                    for row in conn.execute("SELECT id, name FROM locations").fetchall()
+                }
+            else:
+                rejected.append(f"{entry.get('kind')} : {info}")
+                record_rejected(conn, entry, now, info, None, None, config.llm_model)
+        conn.commit()
+        return {"applied": applied, "rejected": rejected}
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

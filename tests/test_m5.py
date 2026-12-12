@@ -269,3 +269,91 @@ def test_librarian_input_lists_schedules_with_ids(tmp_path):
     capture = []
     asyncio.run(extract(conn, CaptureLLM(), session, "local"))
     assert f"[{rule}] Mira : 1,2,3,4,5 10:00-18:00" in capture[0]
+
+
+def test_rejections_recorded_with_reasons(tmp_path):
+    conn, mira, tom, bar, city, rule, session = make_world(tmp_path)
+    reply = json.dumps(
+        {
+            "interactions": [],
+            "events": [],
+            "mutations": [
+                {"kind": "schedule_remove", "character": "Mira", "schedule_id": [rule]},
+                {"kind": "relation_update", "characters": ["Mira"], "status": "disparue"},
+            ],
+        }
+    )
+    result = asyncio.run(extract(conn, ScriptedLLM(reply), session, "local"))
+    assert result["mutations"] == 1
+    assert result["mutations_rejected"] == 1
+    assert conn.execute("SELECT COUNT(*) FROM schedules").fetchone()[0] == 0
+    rejected = conn.execute(
+        "SELECT kind, summary FROM mutations WHERE applied = 0"
+    ).fetchone()
+    assert rejected["kind"] == "relation_update"
+    assert "deux personnages" in rejected["summary"]
+
+
+def test_mutate_endpoint(tmp_path):
+    from dataclasses import replace as dc_replace
+    from pathlib import Path
+
+    from app.config import Config
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    class MutatorLLM:
+        def __init__(self):
+            self.calls = []
+
+        async def stream_chat(self, messages, max_tokens=1024):
+            self.calls.append(messages)
+            yield json.dumps(
+                {
+                    "mutations": [
+                        {
+                            "kind": "schedule_override",
+                            "character": "Mira",
+                            "date_start": "2087-03-22",
+                            "date_end": "2087-03-29",
+                            "reason": "enlèvement",
+                        },
+                        {"kind": "trait_add", "character": "Fantôme", "trait": "invisible"},
+                    ]
+                }
+            )
+
+    config = Config(
+        llm_url="http://localhost:5001",
+        llm_model="local",
+        world_start_time="2087-03-22T08:00",
+        minutes_per_message=0,
+        recent_budget_tokens=4096,
+        chars_per_token=4,
+        server_host="127.0.0.1",
+        server_port=8420,
+        base_dir=tmp_path,
+    )
+    llm = MutatorLLM()
+    client = TestClient(create_app(config, llm=llm))
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+
+    response = client.post(
+        "/api/mutate",
+        json={"instruction": "Mira est enlevée jusqu'au 29 mars, elle ne travaille plus."},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["applied"]) == 1
+    assert "enlèvement" in data["applied"][0]
+    assert len(data["rejected"]) == 1
+
+    row = client.get("/api/state").json()
+    assert any(c["name"] == "Mira" for c in row["characters"])
+    assert "Date du monde" in llm.calls[0][1]["content"]
+    assert "enlevée" in llm.calls[0][1]["content"]
+
+    assert (
+        client.post("/api/mutate", json={"instruction": "x", "session_id": 999}).status_code
+        == 404
+    )
