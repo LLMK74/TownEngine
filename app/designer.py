@@ -27,7 +27,8 @@ Règles :
   domicile en dehors. Couvre au minimum le travail et le retour au domicile.
 - Les relations lient uniquement des personnages EXISTANTS, cohérentes avec les grands
   traits et les notes du monde (collègues, fréquentation du même bar…). Laisse la liste
-  vide si rien n'est logique.
+  vide si rien n'est logique. "status" : un ou deux mots (collègue, connaissance,
+  habitué, ami…) ; mets le détail dans "note".
 - "intro" : t'appuie sur les notes du monde quand elles sont fournies, pour ancrer le
   personnage dans ce qui s'est déjà passé.
 - N'invente pas d'autre personnage. N'utilise jamais un personnage existant comme domicile

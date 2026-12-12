@@ -372,10 +372,15 @@ $("override-form").addEventListener("submit", async (event) => {
 $("char-gen-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const traits = $("char-gen-traits").value.trim();
-  if (!traits) return;
+  if (!traits) {
+    $("session-status").textContent = "Décris d'abord les gros traits du personnage.";
+    $("char-gen-traits").focus();
+    return;
+  }
   const genBtn = $("char-gen-form").querySelector("button");
   genBtn.disabled = true;
-  $("session-status").textContent = "Création du personnage en cours…";
+  genBtn.textContent = "Création…";
+  $("session-status").textContent = "Création en cours : deux appels au LLM (recherche du monde, puis fiche). Ça peut prendre une minute…";
   try {
     const res = await fetch("/api/characters/generate", {
       method: "POST",
@@ -399,6 +404,7 @@ $("char-gen-form").addEventListener("submit", async (event) => {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
   } finally {
     genBtn.disabled = false;
+    genBtn.textContent = "Compléter avec l'IA";
   }
 });
 
