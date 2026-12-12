@@ -344,7 +344,7 @@ function fillParentSelects() {
     sessionLoc.appendChild(opt);
   }
   sessionLoc.value = current;
-  for (const [selectId, withRoot] of [["loc-parent", true], ["sched-location", false], ["ov-location", false]]) {
+  for (const [selectId, withRoot] of [["loc-parent", true], ["loc-edit-parent", true], ["sched-location", false], ["ov-location", false]]) {
     const select = $(selectId);
     const previous = select.value;
     select.innerHTML = withRoot ? '<option value="">Racine</option>' : '<option value="">—</option>';
@@ -453,22 +453,13 @@ function renderLocationTree() {
       const editBtn = document.createElement("button");
       editBtn.textContent = "✎";
       editBtn.title = "Modifier";
-      editBtn.addEventListener("click", async () => {
-        const name = prompt("Nom du lieu", l.name);
-        if (name === null) return;
-        const description = prompt("Description", l.description || "");
-        if (description === null) return;
-        const res = await fetch(`/api/locations/${l.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim() || l.name, description }),
-        });
-        if (!res.ok) {
-          const detail = (await res.json()).detail || res.statusText;
-          alert(`Modification impossible : ${detail}`);
-          return;
-        }
-        await loadLocations();
+      editBtn.addEventListener("click", () => {
+        editingLocationId = l.id;
+        $("loc-edit-name").value = l.name;
+        $("loc-edit-desc").value = l.description || "";
+        $("loc-edit-parent").value = l.parent_id ?? "";
+        $("location-edit-form").classList.remove("hidden");
+        $("loc-edit-name").focus();
       });
       const delBtn = document.createElement("button");
       delBtn.textContent = "✕";
@@ -642,6 +633,35 @@ $("char-form").addEventListener("submit", async (event) => {
   $("char-personality").value = "";
   $("char-is-user").checked = false;
   await refresh();
+});
+
+let editingLocationId = null;
+
+$("location-edit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!editingLocationId) return;
+  const res = await fetch(`/api/locations/${editingLocationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: $("loc-edit-name").value.trim(),
+      description: $("loc-edit-desc").value,
+      parent_id: $("loc-edit-parent").value ? Number($("loc-edit-parent").value) : null,
+    }),
+  });
+  if (!res.ok) {
+    const detail = (await res.json()).detail || res.statusText;
+    alert(`Modification impossible : ${detail}`);
+    return;
+  }
+  $("location-edit-form").classList.add("hidden");
+  editingLocationId = null;
+  await refresh();
+});
+
+$("loc-edit-cancel").addEventListener("click", () => {
+  $("location-edit-form").classList.add("hidden");
+  editingLocationId = null;
 });
 
 $("location-form").addEventListener("submit", async (event) => {

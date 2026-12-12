@@ -55,6 +55,26 @@ def test_patch_location_updates_fields(tmp_path):
     assert locations[bar]["parent_id"] == quartier
 
 
+def test_patch_location_move_to_root(tmp_path):
+    client = make_client(tmp_path)
+    quartier = client.post("/api/locations", json={"name": "Quartier"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar", "parent_id": quartier}).json()["id"]
+    response = client.patch(f"/api/locations/{bar}", json={"parent_id": None})
+    assert response.status_code == 200
+    locations = {l["id"]: l for l in client.get("/api/locations").json()}
+    assert locations[bar]["parent_id"] is None
+
+
+def test_patch_location_parent_unchanged_when_absent(tmp_path):
+    client = make_client(tmp_path)
+    quartier = client.post("/api/locations", json={"name": "Quartier"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar", "parent_id": quartier}).json()["id"]
+    response = client.patch(f"/api/locations/{bar}", json={"description": "Feutré"})
+    assert response.status_code == 200
+    locations = {l["id"]: l for l in client.get("/api/locations").json()}
+    assert locations[bar]["parent_id"] == quartier
+
+
 def test_patch_location_parent_cycle_rejected(tmp_path):
     client = make_client(tmp_path)
     a = client.post("/api/locations", json={"name": "A"}).json()["id"]

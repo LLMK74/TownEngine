@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=24">
+  <link rel="stylesheet" href="/style.css?v=25">
 </head>
 <body>
   <main class="layout">
@@ -67,6 +67,16 @@
 
       <div id="view-locations" class="panel-view hidden">
         <div id="location-tree" class="location-tree"></div>
+        <form id="location-edit-form" class="location-form hidden">
+          <h3>Modifier le lieu</h3>
+          <input id="loc-edit-name" placeholder="Nom" required>
+          <select id="loc-edit-parent"></select>
+          <textarea id="loc-edit-desc" rows="2" placeholder="Description"></textarea>
+          <div class="session-row">
+            <button type="submit">Enregistrer</button>
+            <button type="button" id="loc-edit-cancel" class="secondary">Annuler</button>
+          </div>
+        </form>
         <form id="location-form" class="location-form">
           <h3>Nouveau lieu</h3>
           <input id="loc-name" placeholder="Nom" required>
@@ -177,6 +187,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=24"></script>
+  <script src="/app.js?v=25"></script>
 </body>
 </html>

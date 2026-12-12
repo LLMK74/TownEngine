@@ -478,19 +478,22 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             conn.execute(
                 "UPDATE locations SET description = ? WHERE id = ?", (payload.description, location_id)
             )
-        if payload.parent_id is not None:
-            if payload.parent_id == location_id:
-                raise HTTPException(400, "Un lieu ne peut pas être son propre parent")
-            check_location(payload.parent_id)
-            parent = payload.parent_id
-            seen = {location_id}
-            while parent is not None:
-                if parent in seen:
-                    raise HTTPException(400, "Ce déplacement créerait une boucle de lieux")
-                seen.add(parent)
-                row = conn.execute("SELECT parent_id FROM locations WHERE id = ?", (parent,)).fetchone()
-                parent = row["parent_id"] if row else None
-            conn.execute("UPDATE locations SET parent_id = ? WHERE id = ?", (payload.parent_id, location_id))
+        if "parent_id" in payload.model_fields_set:
+            if payload.parent_id is not None:
+                if payload.parent_id == location_id:
+                    raise HTTPException(400, "Un lieu ne peut pas être son propre parent")
+                check_location(payload.parent_id)
+                parent = payload.parent_id
+                seen = {location_id}
+                while parent is not None:
+                    if parent in seen:
+                        raise HTTPException(400, "Ce déplacement créerait une boucle de lieux")
+                    seen.add(parent)
+                    row = conn.execute("SELECT parent_id FROM locations WHERE id = ?", (parent,)).fetchone()
+                    parent = row["parent_id"] if row else None
+            conn.execute(
+                "UPDATE locations SET parent_id = ? WHERE id = ?", (payload.parent_id, location_id)
+            )
         conn.commit()
         return {"ok": True}
 
