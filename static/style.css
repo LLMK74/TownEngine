@@ -212,3 +212,38 @@ textarea, input, select, button {
 .character-item .near {
   color: #e0a458;
 }
+
+.char-detail h3 {
+  font-size: .85rem;
+  margin: 1rem 0 .4rem;
+  color: var(--muted);
+}
+
+.detail-header {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.detail-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.detail-header .secondary {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-size: .8rem;
+}
+
+.detail-text {
+  margin: .2rem 0 .6rem;
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+
+#detail-location {
+  margin: .4rem 0 0;
+}

@@ -177,10 +177,34 @@ async function loadParticipants() {
 
 function selectCharacter(id, name) {
   selectedCharacterId = id;
-  switchView("characters");
-  $("schedule-editor").classList.remove("hidden");
+  $("chat-view").classList.add("hidden");
+  $("char-detail").classList.remove("hidden");
   $("schedule-title").textContent = `Emploi du temps — ${name}`;
-  loadState().then(loadSchedules);
+  loadCharacterDetail();
+  loadSchedules();
+}
+
+function showChat() {
+  $("char-detail").classList.add("hidden");
+  $("chat-view").classList.remove("hidden");
+}
+
+$("detail-back").addEventListener("click", showChat);
+
+async function loadCharacterDetail() {
+  const res = await fetch("/api/state");
+  const state = await res.json();
+  const c = state.characters.find((x) => x.id === selectedCharacterId);
+  if (!c) return;
+  $("detail-name").textContent = c.is_user ? `${c.name} (toi)` : c.name;
+  const home = locations.find((l) => l.id === c.home_location_id);
+  const here = c.location_name || "lieu inconnu";
+  $("detail-location").textContent =
+    home && home.name !== here
+      ? `Actuellement : ${here} · Domicile : ${home.name}`
+      : `Actuellement : ${here}`;
+  $("detail-description").textContent = c.description || "—";
+  $("detail-personality").textContent = c.personality || "—";
 }
 
 async function loadLocations() {

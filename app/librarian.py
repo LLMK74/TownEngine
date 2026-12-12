@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
-from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected
+from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
 
 LIBRARIAN_VERSION = 1
@@ -22,8 +22,11 @@ Règles :
 - Réponds UNIQUEMENT avec le JSON.
 
 Mutations : si un événement INHABITUEL et DURABLE change la vie d'un personnage (enlèvement,
-maladie, nouvel hobby, déménagement, brouille, rupture, perte d'emploi), propose des mutations
-dans la liste "mutations". Sinon laisse la liste vide. Types possibles :
+maladie, nouvel hobby, déménagement, brouille, rupture, perte d'emploi), OU si un événement
+planifié est annoncé (anniversaire, fête, rendez-vous, invitation), propose des mutations
+dans la liste "mutations". Pour un événement planifié : un schedule_override pour
+l'organisateur ET chaque invité, sur la date de l'événement (résous « samedi » avec la liste
+"Jours à venir"). Sinon laisse la liste vide. Types possibles :
 - {"kind": "schedule_override", "character": "Nom", "date_start": "YYYY-MM-DD", "date_end": "YYYY-MM-DD", "location": "Nom du lieu ou absent", "activity": "texte", "reason": "motif"}
 - {"kind": "schedule_add", "character": "Nom", "days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu", "activity": "texte"}
 - {"kind": "schedule_remove", "character": "Nom", "schedule_id": 123}
@@ -111,6 +114,10 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
     if schedule_lines:
         lines.append("Emploi du temps actuels :")
         lines.extend(schedule_lines)
+        lines.append("")
+    days = upcoming_days(rows[-1]["timestamp_world"])
+    if days:
+        lines.append(f"Jours à venir : {', '.join(days)}")
         lines.append("")
     for row in rows:
         if row["role"] == "narrator":
