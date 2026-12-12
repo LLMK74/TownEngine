@@ -23,6 +23,25 @@ jamais, on peut comparer les versions et revenir en arrière.
 3. Prompt — fenêtre récente verbatim + mémoires récupérées par pertinence (participants, lieu,
    fraîcheur, mots-clés ; pas d'embeddings au départ).
 
+## Écoulement du temps
+
+L'avance automatique par message (`minutes_per_message`, M0) est une **heuristique de
+confort**, pas une fondation : on ne construit rien d'important dessus. La vraie règle,
+à partir de M1 :
+
+- Le temps n'avance **que sur action explicite** : skip local/global, ou avance manuelle
+  (contrôles « +15 min / +1 h » dans l'UI).
+- Les messages narrateur peuvent porter une indication temporelle (« une heure plus tard ») :
+  l'UI permet d'associer une durée à un message de narration, appliquée immédiatement, sans
+  appel LLM.
+- L'estimation de durée par le LLM n'arrive que lors des skips (qui font déjà un appel pour
+  résumer), jamais par message — trop coûteux et trop lent pour un échange de chat.
+- La conversation d'une scène peut durer trente minutes in-world comme trois heures : le
+  rythme appartient à l'utilisateur, pas au compteur de messages.
+
+`minutes_per_message` reste configurable, avec `0` comme valeur raisonnable (temps en pause
+par défaut, avance uniquement manuelle).
+
 ## Mutations du monde dirigées par l'IA
 
 Exigence : les histoires produisent des choses inhabituelles qu'on ne peut pas pré-encoder
