@@ -158,6 +158,8 @@ MIGRATION_COLUMNS = {
     "characters": {
         "home_location_id": "INTEGER REFERENCES locations(id)",
         "is_user": "INTEGER NOT NULL DEFAULT 0",
+        "avatar": "BLOB",
+        "avatar_mime": "TEXT",
     },
     "messages": {"character_id": "INTEGER REFERENCES characters(id)"},
     "sessions": {

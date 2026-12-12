@@ -4,6 +4,7 @@ let sessionId = null;
 let worldName = null;
 let locations = [];
 let selectedCharacterId = null;
+const avatarState = new Map();
 const DAY_LABELS = ["L", "M", "M", "J", "V", "S", "D"];
 
 const FR_DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -16,9 +17,16 @@ function formatTime(iso) {
   return `${FR_DAYS[date.getDay()]} ${date.getDate()} ${FR_MONTHS[date.getMonth()]} ${date.getFullYear()} · ${iso.slice(11, 16)}`;
 }
 
-function addMessage(role, content, timestamp, charName) {
+function addMessage(role, content, timestamp, charName, charId) {
   const div = document.createElement("div");
   div.className = `message ${role}`;
+  if (charId != null && avatarState.get(charId)) {
+    const img = document.createElement("img");
+    img.className = "msg-avatar";
+    img.src = `/api/characters/${charId}/avatar`;
+    img.alt = charName || "";
+    div.appendChild(img);
+  }
   const meta = document.createElement("span");
   meta.className = "meta";
   const author =
@@ -55,19 +63,26 @@ async function loadState() {
     opt.textContent = l.name;
     homeSelect.appendChild(opt);
   }
+  avatarState.clear();
+  for (const c of state.characters) avatarState.set(c.id, Boolean(c.has_avatar));
   const npcs = state.characters.filter((c) => !c.is_user);
   for (const c of state.characters) {
     const li = document.createElement("li");
     li.className = "character-item";
+    const left = document.createElement("span");
+    left.className = "character-main";
+    left.append(makeAvatar(c));
     const name = document.createElement("span");
     const tone = locationTone(c.current_location_id);
     if (tone) name.classList.add(tone);
     name.textContent = c.is_user ? `${c.name} (toi)` : c.name;
+    left.appendChild(name);
     const loc = document.createElement("span");
     loc.className = "loc";
     loc.textContent = c.location_name || "lieu inconnu";
-    li.append(name, loc);
+    li.append(left, loc);
     li.addEventListener("click", () => selectCharacter(c.id, c.name));
+    enableAvatarDrop(li, () => c.id);
     if (c.id === selectedCharacterId) li.classList.add("selected");
     list.appendChild(li);
   }
@@ -83,6 +98,52 @@ async function loadState() {
 
 let sceneMembers = [];
 let sceneLocationId = null;
+
+function makeAvatar(char) {
+  if (char?.has_avatar) {
+    const img = document.createElement("img");
+    img.className = "avatar";
+    img.src = `/api/characters/${char.id}/avatar`;
+    img.alt = char.name || "";
+    return img;
+  }
+  const span = document.createElement("span");
+  span.className = "avatar empty";
+  span.textContent = (char?.name || "?").charAt(0).toUpperCase();
+  return span;
+}
+
+function enableAvatarDrop(el, getCharacterId, onAssigned) {
+  el.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    el.classList.add("drop-target");
+  });
+  el.addEventListener("dragleave", () => el.classList.remove("drop-target"));
+  el.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    el.classList.remove("drop-target");
+    const file = [...(event.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    const id = getCharacterId();
+    if (!id) return;
+    const res = await fetch(`/api/characters/${id}/avatar`, {
+      method: "POST",
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+    if (!res.ok) {
+      const detail = (await res.json()).detail || res.statusText;
+      $("session-status").textContent = `⚠️ Image : ${detail}`;
+      return;
+    }
+    $("session-status").textContent = "Image du personnage mise à jour.";
+    await refresh();
+    if (sessionId) await loadParticipants();
+    if (selectedCharacterId === id) loadCharacterDetail();
+    onAssigned?.();
+  });
+}
 
 function locationTone(locId) {
   if (sceneLocationId == null || locId == null) return "";
@@ -155,10 +216,14 @@ async function loadParticipants() {
   for (const m of sceneMembers) {
     const li = document.createElement("li");
     li.className = "character-item";
+    const left = document.createElement("span");
+    left.className = "character-main";
+    left.append(makeAvatar(byId[m.id]));
     const name = document.createElement("span");
     const tone = locationTone(byId[m.id]?.current_location_id);
     if (tone) name.classList.add(tone);
     name.textContent = m.is_user ? `${m.name} (toi)` : m.name;
+    left.appendChild(name);
     const loc = document.createElement("span");
     loc.className = "loc";
     loc.textContent = byId[m.id]?.location_name || "lieu inconnu";
@@ -171,8 +236,9 @@ async function loadParticipants() {
       await fetch(`/api/sessions/${sessionId}/characters/${m.id}`, { method: "DELETE" });
       await loadParticipants();
     });
-    li.append(name, loc, del);
+    li.append(left, loc, del);
     li.addEventListener("click", () => selectCharacter(m.id, m.name));
+    enableAvatarDrop(li, () => m.id);
     list.appendChild(li);
   }
   updateParticipantSelect(state.characters);
@@ -200,6 +266,10 @@ async function loadCharacterDetail() {
   const c = state.characters.find((x) => x.id === selectedCharacterId);
   if (!c) return;
   $("detail-name").textContent = c.is_user ? `${c.name} (toi)` : c.name;
+  const avatarSlot = $("detail-avatar");
+  avatarSlot.innerHTML = "";
+  avatarSlot.appendChild(makeAvatar(c));
+  $("detail-avatar-remove").classList.toggle("hidden", !c.has_avatar);
   const home = locations.find((l) => l.id === c.home_location_id);
   const here = c.location_name || "lieu inconnu";
   $("detail-location").textContent =
@@ -546,7 +616,7 @@ async function loadMessages() {
   const res = await fetch(`/api/sessions/${sessionId}/messages`);
   const rows = await res.json();
   messagesEl.innerHTML = "";
-  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world);
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id);
 }
 
 async function startSession() {
@@ -630,7 +700,7 @@ $("chat-form").addEventListener("submit", async (event) => {
   $("advance-minutes").value = "";
   $("send-btn").disabled = true;
   const persona = sceneMembers.find((m) => m.is_user);
-  addMessage(role, content, null, role === "user" ? persona?.name : null);
+  addMessage(role, content, null, role === "user" ? persona?.name : null, role === "user" ? persona?.id : null);
   let pendingBody = null;
 
   const dropPending = () => {
@@ -648,13 +718,13 @@ $("chat-form").addEventListener("submit", async (event) => {
         if (evt.type === "char_start") {
           dropPending();
         } else if (evt.type === "delta") {
-          if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character);
+          if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
           pendingBody.textContent += evt.text;
           pendingBody.scrollIntoView({ block: "end" });
         } else if (evt.type === "done") {
           dropPending();
           for (const m of evt.messages || []) {
-            addMessage("assistant", m.content, m.timestamp_world, m.char_name);
+            addMessage("assistant", m.content, m.timestamp_world, m.char_name, m.char_id);
           }
           $("world-time").textContent = formatTime(evt.world_time);
         } else if (evt.type === "error") {
@@ -725,6 +795,16 @@ $("content").addEventListener("keydown", (event) => {
   }
 });
 
+enableAvatarDrop($("char-detail"), () => selectedCharacterId);
+
+$("detail-avatar-remove").addEventListener("click", async () => {
+  if (!selectedCharacterId) return;
+  await fetch(`/api/characters/${selectedCharacterId}/avatar`, { method: "DELETE" });
+  await refresh();
+  if (sessionId) await loadParticipants();
+  loadCharacterDetail();
+});
+
 refresh().then(async () => {
   const saved = Number(localStorage.getItem("townengine_session"));
   const savedWorld = localStorage.getItem("townengine_world");
@@ -740,7 +820,7 @@ refresh().then(async () => {
   sessionId = saved;
   const rows = await res.json();
   messagesEl.innerHTML = "";
-  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name);
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id);
   $("session-status").textContent = `Session #${sessionId} restaurée`;
   await loadParticipants();
 });

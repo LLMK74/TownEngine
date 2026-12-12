@@ -104,9 +104,26 @@ textarea, input, select, button {
 
 .skip-global-row { display: flex; align-items: center; gap: .4rem; margin: .4rem 0 .75rem; font-size: .8rem; color: var(--muted); cursor: pointer; }
 
-.character-item { display: flex; justify-content: space-between; cursor: pointer; }
+.character-item { display: flex; justify-content: space-between; align-items: center; gap: .4rem; cursor: pointer; }
 .character-item:hover { background: var(--bg); }
 .character-item.selected { background: var(--bg); outline: 1px solid var(--accent); }
+.character-item.drop-target { outline: 2px dashed var(--accent); background: var(--bg); }
+.character-main { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+
+.avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; }
+.avatar.empty {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg); color: var(--muted); font-size: .75rem;
+}
+
+.msg-avatar {
+  width: 30px; height: 30px; border-radius: 50%; object-fit: cover;
+  float: left; margin: .15rem .5rem .15rem 0;
+}
+
+.detail-avatar { display: inline-flex; }
+.detail-avatar .avatar { width: 48px; height: 48px; font-size: 1.1rem; }
+.char-detail.drop-target .detail-avatar { outline: 2px dashed var(--accent); border-radius: 50%; }
 
 .schedule-editor { border-top: 1px solid var(--border); margin-top: .5rem; padding-top: .25rem; }
 .hidden { display: none !important; }
