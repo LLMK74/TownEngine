@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mondes — TownEngine</title>
+  <link rel="stylesheet" href="/style.css?v=19">
+</head>
+<body>
+  <main class="worlds-page">
+    <header class="worlds-header">
+      <h1>Mondes</h1>
+      <a href="/" class="secondary worlds-link">← Retour au jeu</a>
+    </header>
+    <p class="muted">Le monde ouvert est celui qui répond sur la page de jeu. Les règles sont propres à chaque monde.</p>
+    <ul id="world-list" class="world-list"></ul>
+    <form id="world-form" class="char-form">
+      <h3>Nouveau monde</h3>
+      <input id="world-name-input" placeholder="Nom du monde" required>
+      <button type="submit">Créer et ouvrir</button>
+    </form>
+  </main>
+  <script src="/worlds.js?v=19"></script>
+</body>
+</html>

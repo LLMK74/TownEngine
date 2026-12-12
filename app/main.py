@@ -121,7 +121,8 @@ class WorldOpenIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
-class RulesIn(BaseModel):
+class WorldRulesIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
     content: str = Field(max_length=20000)
 
 
@@ -731,19 +732,84 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         save_registry(worlds_file, reg)
         return {"name": payload.name, "world_time": clock.now().isoformat(timespec="minutes")}
 
-    @app.get("/api/rules")
-    async def get_rules():
-        return {"content": world_rules()}
+    @app.get("/api/worlds/rules")
+    async def get_world_rules(name: str):
+        reg = load_registry(worlds_file)
+        rel = reg.get("worlds", {}).get(name)
+        if rel is None:
+            raise HTTPException(404, "Monde inconnu")
+        path = config.base_dir / rel
+        if not path.exists():
+            raise HTTPException(404, "Monde inconnu")
+        rules_conn = connect(path)
+        row = rules_conn.execute("SELECT content FROM world_rules WHERE id = 1").fetchone()
+        rules_conn.close()
+        return {"content": row["content"] if row else ""}
 
-    @app.post("/api/rules")
-    async def set_rules(payload: RulesIn):
-        conn.execute(
+    @app.post("/api/worlds/rules")
+    async def set_world_rules(payload: WorldRulesIn):
+        reg = load_registry(worlds_file)
+        rel = reg.get("worlds", {}).get(payload.name)
+        if rel is None:
+            raise HTTPException(404, "Monde inconnu")
+        path = config.base_dir / rel
+        rules_conn = connect(path)
+        rules_conn.execute(
             "INSERT INTO world_rules (id, content) VALUES (1, ?) "
             "ON CONFLICT(id) DO UPDATE SET content = excluded.content",
             (payload.content,),
         )
-        conn.commit()
+        rules_conn.commit()
+        rules_conn.close()
         return {"content": payload.content}
+
+    @app.post("/api/worlds/duplicate")
+    async def duplicate_world(payload: WorldIn):
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(400, "Nom requis")
+        reg = load_registry(worlds_file)
+        if name in reg["worlds"]:
+            raise HTTPException(400, "Un monde porte déjà ce nom")
+        path = unique_path(worlds_dir, name)
+        target = connect(path)
+        start = config.world_start_time
+        init_world_state(target, start)
+        for table in (
+            "locations",
+            "characters",
+            "schedules",
+            "schedule_overrides",
+            "character_traits",
+            "relations",
+        ):
+            rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+            if not rows:
+                continue
+            columns = ",".join(rows[0].keys())
+            placeholders = ",".join("?" for _ in rows[0])
+            target.executemany(
+                f"INSERT INTO {table} ({columns}) VALUES ({placeholders})",
+                [tuple(row) for row in rows],
+            )
+        positions = conn.execute(
+            "SELECT character_id, location_id, note FROM location_history WHERE end_time IS NULL"
+        ).fetchall()
+        for row in positions:
+            target.execute(
+                "INSERT INTO location_history (character_id, location_id, start_time, note) VALUES (?, ?, ?, ?)",
+                (row["character_id"], row["location_id"], start, row["note"]),
+            )
+        rules = conn.execute("SELECT content FROM world_rules WHERE id = 1").fetchone()
+        target.execute(
+            "INSERT INTO world_rules (id, content) VALUES (1, ?)",
+            (rules["content"] if rules else "",),
+        )
+        target.commit()
+        target.close()
+        reg["worlds"][name] = str(path.relative_to(config.base_dir))
+        save_registry(worlds_file, reg)
+        return {"name": name}
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
