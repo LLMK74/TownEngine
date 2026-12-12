@@ -1,7 +1,9 @@
 import json
 import re
 import sqlite3
+from datetime import datetime, timedelta
 
+from .dates_fr import WEEKDAYS_FR
 from .schedule import iso_minutes
 
 MUTATOR_VERSION = 1
@@ -41,10 +43,25 @@ Stratégie :
 - schedule_remove = UNIQUEMENT pour un changement DÉFINITIF (perte d'emploi, déménagement).
 - trait_add = l'état durable qui en découle ("enlevée", "blessée", "méfiante").
 - relation_update = exige DEUX personnages différents.
+- Un événement planifié annoncé (anniversaire, fête, rendez-vous, invitation) = un
+  schedule_override pour l'organisateur ET chaque invité, sur la date de l'événement,
+  avec l'activité et le lieu indiqués. Résous les jours relatifs (« samedi ») avec la
+  liste "Jours à venir".
 Exemple : « Mira a été enlevée aujourd'hui, absente une semaine » →
 {"kind": "schedule_override", "character": "Mira", "date_start": "2087-03-22", "date_end": "2087-03-29", "activity": "introuvable", "reason": "enlèvement"}
 Jours : 1=lundi … 7=dimanche. N'invente ni personnage ni lieu : utilise les listes fournies.
 Utilise les dates du monde fournies, au format YYYY-MM-DD. Réponds UNIQUEMENT avec le JSON."""
+
+
+def upcoming_days(world_time: str, count: int = 7) -> list[str]:
+    try:
+        start = datetime.fromisoformat(world_time).date()
+    except ValueError:
+        return []
+    return [
+        f"{WEEKDAYS_FR[(start + timedelta(days=i)).isoweekday()]} {(start + timedelta(days=i)).isoformat()}"
+        for i in range(count)
+    ]
 
 
 def parse_mutation_list(text: str) -> list[dict]:
@@ -116,6 +133,9 @@ def build_mutator_messages(
     if overrides:
         lines.append("Overrides actifs :")
         lines.extend(overrides)
+    days = upcoming_days(world_time)
+    if days:
+        lines.append("Jours à venir : " + ", ".join(days))
     lines.append("")
     lines.append(f"Consigne : {instruction}")
     return [

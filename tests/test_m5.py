@@ -375,3 +375,12 @@ def test_mutator_context_includes_recent_events_and_positions(tmp_path):
     assert "Mira est à Bar Le Zinc" in user
     assert "TEMPORAIRE" in messages[0]["content"]
     assert "DÉFINITIF" in messages[0]["content"]
+
+
+def test_upcoming_days_resolves_weekdays(tmp_path):
+    from app.mutator import upcoming_days
+
+    days = upcoming_days("2087-03-22T16:48")
+    assert days[0] == "samedi 2087-03-22"
+    assert days[-1] == "vendredi 2087-03-28"
+    assert len(days) == 7
