@@ -425,13 +425,17 @@ $("skip-form").addEventListener("submit", async (event) => {
   const minutes = Number($("skip-minutes").value);
   if (!minutes) return;
   const global = $("skip-global").checked;
+  if (!sessionId && !global) {
+    $("session-status").textContent = "Ouvrez une session d'abord (ou cochez « Monde entier »).";
+    return;
+  }
   $("skip-btn").disabled = true;
   $("session-status").textContent = "Simulation en cours…";
   let pendingBody = null;
   try {
     await streamSSE(
       global ? "/api/skip/global" : "/api/skip/local",
-      global ? { session_id: sessionId, minutes } : { session_id: sessionId, minutes },
+      { session_id: sessionId, minutes },
       (evt) => {
         if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("narrator", "", null);
