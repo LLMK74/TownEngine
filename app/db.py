@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY,
     character_id INTEGER NOT NULL REFERENCES characters(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    last_extracted_id INTEGER NOT NULL DEFAULT 0
+    last_extracted_id INTEGER NOT NULL DEFAULT 0,
+    location_id INTEGER REFERENCES locations(id)
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -121,7 +122,10 @@ MIGRATION_COLUMNS = {
         "is_user": "INTEGER NOT NULL DEFAULT 0",
     },
     "messages": {"character_id": "INTEGER REFERENCES characters(id)"},
-    "sessions": {"last_extracted_id": "INTEGER NOT NULL DEFAULT 0"},
+    "sessions": {
+        "last_extracted_id": "INTEGER NOT NULL DEFAULT 0",
+        "location_id": "INTEGER REFERENCES locations(id)",
+    },
     "events": {
         "importance": "INTEGER NOT NULL DEFAULT 1",
         "source_message_start": "INTEGER",

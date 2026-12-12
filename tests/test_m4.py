@@ -292,3 +292,33 @@ def test_persona_can_join_and_leave_scene(tmp_path):
     assert (
         client.delete(f"/api/sessions/{session_id}/characters/{alex}").status_code == 200
     )
+
+
+def test_session_with_location(tmp_path):
+    client, llm = make_client(tmp_path)
+    bar_id = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    tom = client.post("/api/characters", json={"name": "Tom"}).json()["id"]
+    session_id = client.post(
+        "/api/sessions",
+        json={"character_ids": [mira, tom], "location_id": bar_id},
+    ).json()["id"]
+
+    session = client.get(f"/api/sessions/{session_id}").json()
+    assert session["location_id"] == bar_id
+    assert session["location_name"] == "Bar Le Zinc"
+
+    assert (
+        client.post(
+            "/api/sessions", json={"character_id": mira, "location_id": 999}
+        ).status_code
+        == 404
+    )
+
+    with client.stream(
+        "POST", "/api/chat", json={"session_id": session_id, "content": "Salut"}
+    ) as response:
+        parse_sse("".join(response.iter_text()))
+
+    assert "Lieu de la scène" in llm.calls[0][0]["content"]
+    assert "Bar Le Zinc" in llm.calls[0][0]["content"]

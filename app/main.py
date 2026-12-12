@@ -17,6 +17,7 @@ from .prompt import (
     build_llm_messages,
     build_system_prompt,
     get_character,
+    location_path,
     session_participants,
     strip_speaker_prefix,
 )
@@ -45,6 +46,7 @@ class CharacterIn(BaseModel):
 class SessionIn(BaseModel):
     character_id: int | None = None
     character_ids: list[int] = Field(default_factory=list)
+    location_id: int | None = None
 
 
 class ParticipantIn(BaseModel):
@@ -166,8 +168,11 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         for cid in ids:
             if get_character(conn, cid) is None:
                 raise HTTPException(404, "Personnage inconnu")
+        if payload.location_id is not None:
+            check_location(payload.location_id)
         cursor = conn.execute(
-            "INSERT INTO sessions (character_id) VALUES (?)", (ids[0],)
+            "INSERT INTO sessions (character_id, location_id) VALUES (?, ?)",
+            (ids[0], payload.location_id),
         )
         session_id = cursor.lastrowid
         for position, cid in enumerate(ids):
@@ -177,6 +182,18 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
         conn.commit()
         return {"id": session_id}
+
+    @app.get("/api/sessions/{session_id}")
+    async def get_session(session_id: int):
+        session = conn.execute(
+            "SELECT s.id, s.character_id, s.location_id, l.name AS location_name "
+            "FROM sessions s LEFT JOIN locations l ON l.id = s.location_id "
+            "WHERE s.id = ?",
+            (session_id,),
+        ).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session inconnue")
+        return dict(session)
 
     @app.get("/api/sessions/{session_id}/characters")
     async def list_participants(session_id: int):
@@ -491,6 +508,11 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         responders = [p for p in participants if not p["is_user"]]
         if not responders:
             raise HTTPException(400, "Aucun personnage à incarner dans cette session")
+        scene_location = (
+            location_path(conn, session["location_id"])
+            if session["location_id"] is not None
+            else None
+        )
 
         now = clock.now()
         author_id = persona["id"] if payload.role == "user" and persona is not None else None
@@ -514,6 +536,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     session_id=payload.session_id,
                     scene=participants,
                     persona=persona,
+                    scene_location=scene_location,
                 )
                 llm_messages = build_llm_messages(
                     conn,

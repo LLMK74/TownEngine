@@ -73,7 +73,7 @@ async function loadState() {
     opt.textContent = c.name;
     select.appendChild(opt);
   }
-  updateParticipantSelect(npcs);
+  updateParticipantSelect(state.characters);
 }
 
 let sceneMembers = [];
@@ -116,6 +116,7 @@ async function loadParticipants() {
   if (!sessionId) {
     sceneMembers = [];
     $("scene-info").textContent = "";
+    $("scene-location").textContent = "";
     $("scene-empty").classList.remove("hidden");
     $("scene-active").classList.add("hidden");
     updateParticipantSelect([]);
@@ -125,6 +126,10 @@ async function loadParticipants() {
   if (!res.ok) return;
   sceneMembers = await res.json();
   $("scene-info").textContent = `Scène : ${sceneMembers.map((m) => m.name).join(", ")}`;
+  const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
+  $("scene-location").textContent = session.location_name
+    ? `Lieu : ${session.location_name}`
+    : "";
   $("scene-empty").classList.toggle("hidden", sceneMembers.length > 0);
   $("scene-active").classList.toggle("hidden", sceneMembers.length === 0);
   const state = await (await fetch("/api/state")).json();
@@ -171,6 +176,16 @@ async function loadLocations() {
 }
 
 function fillParentSelects() {
+  const sessionLoc = $("session-location");
+  const current = sessionLoc.value;
+  sessionLoc.innerHTML = '<option value="">Aucun (scène floue)</option>';
+  for (const l of locations) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.name;
+    sessionLoc.appendChild(opt);
+  }
+  sessionLoc.value = current;
   for (const [selectId, withRoot] of [["loc-parent", true], ["sched-location", false], ["ov-location", false]]) {
     const select = $(selectId);
     const previous = select.value;
@@ -427,7 +442,10 @@ async function startSession() {
   const res = await fetch("/api/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ character_ids: ids }),
+    body: JSON.stringify({
+      character_ids: ids,
+      location_id: $("session-location").value ? Number($("session-location").value) : null,
+    }),
   });
   const data = await res.json();
   sessionId = data.id;

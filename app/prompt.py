@@ -65,6 +65,7 @@ def build_system_prompt(
     session_id: int | None = None,
     scene: list[sqlite3.Row] | None = None,
     persona: sqlite3.Row | None = None,
+    scene_location: str | None = None,
 ) -> str:
     resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
     location_id = resolved if resolved is not None else character["current_location_id"]
@@ -94,6 +95,8 @@ def build_system_prompt(
         situation += f"\nActivité en cours : {activity}"
     situation += location_desc
     sections.append(situation)
+    if scene_location:
+        sections.append(f"## Lieu de la scène\nLa conversation se déroule à : {scene_location}\n")
     others = [c for c in (scene or []) if c["id"] != character["id"]]
     if persona is not None:
         line = f"L'utilisateur parle en tant que : {persona['name']}"

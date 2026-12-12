@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=9">
+  <link rel="stylesheet" href="/style.css?v=10">
 </head>
 <body>
   <main class="layout">
@@ -37,6 +37,7 @@
         </div>
         <div id="scene-active" class="hidden">
           <h2>Participants</h2>
+          <p class="muted" id="scene-location"></p>
           <ul id="scene-members" class="characters"></ul>
           <div class="session-row">
             <select id="add-participant-select"></select>
@@ -106,6 +107,8 @@
           <select id="character-select" multiple title="Ctrl+clic pour plusieurs personnages"></select>
           <button id="new-session-btn">Nouvelle session</button>
         </div>
+        <label class="muted" for="session-location">Lieu de la scène (optionnel)</label>
+        <select id="session-location"></select>
         <p class="muted" id="scene-info"></p>
         <p class="muted" id="llm-url"></p>
       </div>
@@ -126,6 +129,6 @@
       </form>
     </section>
   </main>
-  <script src="/app.js?v=9"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>
