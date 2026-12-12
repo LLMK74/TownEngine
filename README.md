@@ -58,6 +58,10 @@ model = "local"
 start_time = "2087-03-15T08:00"   # date/heure de départ des nouveaux mondes
 minutes_per_message = 2           # avancée du temps par échange (0 = pause par défaut)
 
+[context]
+max_context_tokens = 24576        # limite totale du prompt envoyé au LLM (contexte chargé dans koboldcpp)
+recent_budget_tokens = 16384      # budget max des messages récents (plafonné par max_context_tokens)
+
 [server]
 host = "127.0.0.1"
 port = 8420

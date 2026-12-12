@@ -611,6 +611,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     config.recent_budget_tokens,
                     config.chars_per_token,
                     speaker=responder["name"] if len(responders) > 1 else None,
+                    max_context_tokens=config.max_context_tokens,
                 )
                 yield sse(
                     {

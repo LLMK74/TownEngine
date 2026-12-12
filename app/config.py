@@ -6,7 +6,7 @@ DEFAULTS = {
     "llm": {"url": "http://localhost:5001", "model": "local"},
     "world": {"start_time": "2087-03-15T08:00", "minutes_per_message": 2},
     "server": {"host": "127.0.0.1", "port": 8420},
-    "context": {"recent_budget_tokens": 40960, "chars_per_token": 4},
+    "context": {"recent_budget_tokens": 40960, "max_context_tokens": 24576, "chars_per_token": 4},
 }
 
 
@@ -21,6 +21,7 @@ class Config:
     server_host: str
     server_port: int
     base_dir: Path
+    max_context_tokens: int = 24576
 
     @property
     def db_path(self) -> Path:
@@ -61,4 +62,5 @@ def load_config(path: Path | None = None) -> Config:
         server_host=data["server"]["host"],
         server_port=int(data["server"]["port"]),
         base_dir=base_dir,
+        max_context_tokens=int(data["context"]["max_context_tokens"]),
     )

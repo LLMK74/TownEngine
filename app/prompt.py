@@ -12,6 +12,8 @@ SYSTEM_HEADER = (
     "autres que les siennes. Réponds en français, dans le ton du personnage.\n"
 )
 
+GENERATION_RESERVE_TOKENS = 2048
+
 
 def _extract_keywords(text: str) -> set[str]:
     return _keywords(text or "")
@@ -183,7 +185,13 @@ def build_llm_messages(
     recent_budget_tokens: int,
     chars_per_token: int,
     speaker: str | None = None,
+    max_context_tokens: int | None = None,
 ) -> list[dict]:
+    budget = recent_budget_tokens
+    if max_context_tokens is not None:
+        reserve = estimate_tokens(system_prompt, chars_per_token) + GENERATION_RESERVE_TOKENS
+        budget = min(budget, max_context_tokens - reserve)
+    budget = max(budget, 0)
     npc_count = sum(1 for p in session_participants(conn, session_id) if not p["is_user"])
     prefix_names = npc_count > 1
     rows = conn.execute(
@@ -196,7 +204,7 @@ def build_llm_messages(
     used = 0
     for row in rows:
         cost = estimate_tokens(row["content"], chars_per_token)
-        if used + cost > recent_budget_tokens:
+        if used + cost > budget:
             break
         content = row["content"]
         if row["role"] == "narrator":
