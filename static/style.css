@@ -271,3 +271,79 @@ textarea, input, select, button {
 #detail-location {
   margin: .4rem 0 0;
 }
+
+.world-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin: .25rem 0 .5rem;
+}
+
+.world-row .secondary {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-size: .8rem;
+}
+
+.world-screen {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 16, .72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.world-box {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  padding: 1.25rem;
+  width: min(520px, 92vw);
+}
+
+.world-box h2 {
+  margin: 0 0 .75rem;
+  font-size: 1.1rem;
+}
+
+.world-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.world-list li {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .45rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: .9rem;
+}
+
+.world-list li .loc {
+  color: var(--muted);
+  font-size: .78rem;
+  flex: 1;
+  text-align: right;
+}
+
+.world-list li button {
+  cursor: pointer;
+  font-size: .8rem;
+}
+
+.world-list li button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.world-list .current {
+  color: var(--accent);
+  font-weight: 600;
+}

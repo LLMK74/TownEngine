@@ -2,4 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 data/*.db
+data/worlds/
+data/worlds.json
 .pytest_cache/

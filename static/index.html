@@ -4,13 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=16">
+  <link rel="stylesheet" href="/style.css?v=17">
 </head>
 <body>
+  <div id="world-screen" class="world-screen hidden">
+    <div class="world-box">
+      <h2>Mondes</h2>
+      <ul id="world-list" class="world-list"></ul>
+      <form id="world-form" class="char-form">
+        <h3>Nouveau monde</h3>
+        <input id="world-name-input" placeholder="Nom du monde" required>
+        <button type="submit">Créer et ouvrir</button>
+      </form>
+    </div>
+  </div>
   <main class="layout">
     <aside class="side-panel">
       <h2>Horloge du monde</h2>
       <p id="world-time" class="world-time">—</p>
+      <div class="world-row">
+        <span id="world-name" class="muted"></span>
+        <button type="button" id="worlds-btn" class="secondary">🌐 Mondes</button>
+      </div>
       <div class="time-controls">
         <button data-minutes="15">+15 min</button>
         <button data-minutes="60">+1 h</button>
