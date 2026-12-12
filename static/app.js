@@ -90,10 +90,17 @@ async function loadState() {
 
 let worldCharacters = [];
 const pickerSelection = new Set();
+let pickerTouched = false;
 
 function renderSessionPicker() {
   const picker = $("session-picker");
   picker.innerHTML = "";
+  if (!pickerTouched) {
+    pickerSelection.clear();
+    for (const c of worldCharacters) {
+      if (c.is_user) pickerSelection.add(c.id);
+    }
+  }
   for (const c of worldCharacters) {
     const li = document.createElement("li");
     li.className = "character-item";
@@ -111,6 +118,7 @@ function renderSessionPicker() {
     loc.textContent = c.location_name || "lieu inconnu";
     li.append(left, loc);
     li.addEventListener("click", () => {
+      pickerTouched = true;
       if (pickerSelection.has(c.id)) pickerSelection.delete(c.id);
       else pickerSelection.add(c.id);
       li.classList.toggle("selected");
@@ -307,6 +315,7 @@ async function loadLocations() {
   locations = await res.json();
   renderLocationTree();
   fillParentSelects();
+  renderSessionPicker();
 }
 
 function fillParentSelects() {
@@ -595,29 +604,58 @@ async function askMutation(prefill = "") {
 
 $("mutate-btn").addEventListener("click", () => askMutation());
 
-$("extract-btn").addEventListener("click", async () => {
+async function runExtraction() {
   if (!sessionId) {
     $("session-status").textContent = "Ouvrez une session d'abord.";
-    return;
+    return false;
   }
   $("extract-btn").disabled = true;
+  $("end-scene-btn").disabled = true;
   $("session-status").textContent = "Extraction en cours…";
   try {
     const res = await fetch(`/api/sessions/${sessionId}/extract`, { method: "POST" });
     if (!res.ok) {
       const detail = (await res.json()).detail || res.statusText;
       $("session-status").textContent = `⚠️ Extraction : ${detail}`;
-      return;
+      return false;
     }
     const data = await res.json();
     const rejected = data.mutations_rejected ? `, ${data.mutations_rejected} rejetée(s)` : "";
     $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s), ${data.mutations || 0} mutation(s)${rejected} (${data.processed} message(s) analysés).`;
     await loadEvents();
+    return true;
   } catch (err) {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+    return false;
   } finally {
     $("extract-btn").disabled = false;
+    $("end-scene-btn").disabled = false;
   }
+}
+
+$("extract-btn").addEventListener("click", runExtraction);
+
+async function closeSession() {
+  sessionId = null;
+  localStorage.removeItem("townengine_session");
+  messagesEl.innerHTML = "";
+  $("session-status").textContent = "";
+  $("end-scene-menu").classList.add("hidden");
+  await loadParticipants();
+  pickerTouched = false;
+  renderSessionPicker();
+}
+
+$("end-scene-btn").addEventListener("click", async () => {
+  const extracted = await runExtraction();
+  if (!extracted) return;
+  await closeSession();
+});
+
+$("end-scene-plain-btn").addEventListener("click", closeSession);
+
+$("end-scene-menu-btn").addEventListener("click", () => {
+  $("end-scene-menu").classList.toggle("hidden");
 });
 
 async function advance(minutes) {
@@ -665,6 +703,7 @@ async function startSession() {
   localStorage.setItem("townengine_session", String(sessionId));
   localStorage.setItem("townengine_world", worldName || "");
   pickerSelection.clear();
+  pickerTouched = false;
   renderSessionPicker();
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
@@ -683,15 +722,6 @@ $("add-participant-btn").addEventListener("click", async () => {
 });
 
 $("new-session-btn").addEventListener("click", startSession);
-
-$("session-close-btn").addEventListener("click", async () => {
-  sessionId = null;
-  localStorage.removeItem("townengine_session");
-  messagesEl.innerHTML = "";
-  $("session-status").textContent = "";
-  await loadParticipants();
-  renderSessionPicker();
-});
 
 function sseChunk(buffer) {
   const events = [];

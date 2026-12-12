@@ -214,9 +214,29 @@ textarea, input, select, button {
   margin-top: 8px;
 }
 
-#session-close-btn {
-  width: 100%;
+.split-btn {
+  display: flex;
+  gap: 4px;
   margin-top: 8px;
+}
+
+.split-btn button:first-child {
+  flex: 1;
+}
+
+#end-scene-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+#end-scene-menu button {
+  width: 100%;
+}
+
+#end-scene-menu.hidden {
+  display: none;
 }
 
 .character-item .member-remove {

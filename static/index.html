@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=21">
+  <link rel="stylesheet" href="/style.css?v=22">
 </head>
 <body>
   <main class="layout">
@@ -50,10 +50,16 @@
             <button id="add-participant-btn" class="secondary">Ajouter</button>
           </div>
           <div class="session-row">
-            <button id="extract-btn" class="secondary">Extraire les faits</button>
             <button id="mutate-btn" class="secondary">🔧 Mutation…</button>
           </div>
-          <button id="session-close-btn" class="secondary">Nouvelle session…</button>
+          <div class="split-btn">
+            <button id="end-scene-btn" type="button">Terminer scène</button>
+            <button id="end-scene-menu-btn" class="secondary" type="button" title="Autres options">⌄</button>
+          </div>
+          <div id="end-scene-menu" class="hidden">
+            <button id="extract-btn" class="secondary" type="button">Extraire les faits</button>
+            <button id="end-scene-plain-btn" class="secondary" type="button">Terminer sans extraction</button>
+          </div>
         </div>
         <p id="session-status" class="muted"></p>
         <p class="muted" id="llm-url"></p>
@@ -155,6 +161,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=21"></script>
+  <script src="/app.js?v=22"></script>
 </body>
 </html>
