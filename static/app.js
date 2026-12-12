@@ -343,6 +343,7 @@ async function startSession() {
   });
   const data = await res.json();
   sessionId = data.id;
+  localStorage.setItem("townengine_session", String(sessionId));
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
 }
@@ -466,6 +467,17 @@ $("content").addEventListener("keydown", (event) => {
   }
 });
 
-refresh().then(() => {
-  if (locations.length === 0) return;
+refresh().then(async () => {
+  const saved = Number(localStorage.getItem("townengine_session"));
+  if (!saved) return;
+  const res = await fetch(`/api/sessions/${saved}/messages`);
+  if (!res.ok) {
+    localStorage.removeItem("townengine_session");
+    return;
+  }
+  sessionId = saved;
+  const rows = await res.json();
+  messagesEl.innerHTML = "";
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world);
+  $("session-status").textContent = `Session #${sessionId} restaurée`;
 });

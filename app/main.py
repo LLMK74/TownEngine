@@ -145,6 +145,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
     @app.get("/api/sessions/{session_id}/messages")
     async def list_messages(session_id: int):
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
         rows = conn.execute(
             "SELECT id, timestamp_world, role, content FROM messages WHERE session_id = ? ORDER BY id",
             (session_id,),
