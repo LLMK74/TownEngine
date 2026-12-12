@@ -1,0 +1,41 @@
+import argparse
+import sqlite3
+
+from .config import load_config
+from .db import connect, init_world_state
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Initialise la base TownEngine avec un monde de départ.")
+    parser.parse_args()
+    config = load_config()
+    conn: sqlite3.Connection = connect(config.db_path)
+    init_world_state(conn, config.world_start_time)
+
+    quartier = conn.execute(
+        "INSERT INTO locations (name, parent_id, description) VALUES (?, NULL, ?)",
+        ("Quartier des Lilas", "Quartier résidentiel et commerçant, pavés, cafés de niche."),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
+        ("Bar Le Zinc", quartier, "Bar fumé et bondé le vendredi soir, comptoir en chêne, jukebox."),
+    )
+    conn.execute(
+        "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
+        ("Bibliothèque municipale", quartier, "Silence, boiseries, une bibliothécaire qui connaît tout le monde."),
+    )
+    conn.execute(
+        "INSERT INTO characters (name, description, personality, current_location_id) VALUES (?, ?, ?, ?)",
+        (
+            "Mira",
+            "Serveuse au Bar Le Zinc, vingt-huit ans, ancienne étudiante en histoire.",
+            "Franc-parler, curieuse, un ton ironique mais bienveillant.",
+            quartier,
+        ),
+    )
+    conn.commit()
+    print(f"Base initialisée : {config.db_path}")
+
+
+if __name__ == "__main__":
+    main()

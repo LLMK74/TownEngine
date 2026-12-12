@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TownEngine</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="layout">
+    <section class="chat-panel">
+      <div id="messages" class="messages"></div>
+      <form id="chat-form" class="chat-form">
+        <div class="role-row">
+          <label><input type="radio" name="role" value="user" checked> Mon personnage</label>
+          <label><input type="radio" name="role" value="narrator"> Narrateur</label>
+        </div>
+        <div class="input-row">
+          <textarea id="content" rows="2" placeholder="Votre message… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)" autofocus></textarea>
+          <button type="submit" id="send-btn">Envoyer</button>
+        </div>
+      </form>
+    </section>
+    <aside class="side-panel">
+      <h2>Horloge du monde</h2>
+      <p id="world-time" class="world-time">—</p>
+
+      <h2>Personnages</h2>
+      <ul id="characters" class="characters"></ul>
+
+      <form id="char-form" class="char-form">
+        <h3>Nouveau personnage</h3>
+        <input id="char-name" placeholder="Nom" required>
+        <textarea id="char-desc" rows="2" placeholder="Description"></textarea>
+        <textarea id="char-personality" rows="2" placeholder="Personnalité"></textarea>
+        <button type="submit">Créer</button>
+      </form>
+
+      <h2>Session</h2>
+      <div class="session-row">
+        <select id="character-select"></select>
+        <button id="new-session-btn">Nouvelle session</button>
+      </div>
+      <p id="session-status" class="muted">Aucune session</p>
+      <p class="muted" id="llm-url"></p>
+    </aside>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

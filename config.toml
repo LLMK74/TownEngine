@@ -1,0 +1,14 @@
+[llm]
+url = "http://localhost:5001"
+model = "local"
+
+[world]
+start_time = "2087-03-15T08:00"
+minutes_per_message = 2
+
+[context]
+recent_budget_tokens = 40960
+
+[server]
+host = "127.0.0.1"
+port = 8420

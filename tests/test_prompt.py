@@ -1,0 +1,76 @@
+from datetime import datetime
+
+from app.db import connect, init_world_state
+from app.prompt import (
+    build_llm_messages,
+    build_system_prompt,
+    estimate_tokens,
+    location_path,
+)
+
+
+def make_world(tmp_path):
+    conn = connect(tmp_path / "test.db")
+    init_world_state(conn, "2087-03-15T08:00")
+    conn.execute("INSERT INTO locations (name, description) VALUES ('Novamaire', '')")
+    quartier = conn.execute(
+        "INSERT INTO locations (name, parent_id, description) VALUES ('Quartier des Lilas', 1, 'Quartier calme.')"
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO characters (name, description, personality, current_location_id) VALUES (?, ?, ?, ?)",
+        ("Mira", "Serveuse", "Ironique", quartier),
+    )
+    conn.commit()
+    return conn
+
+
+def test_location_path_walks_parents(tmp_path):
+    conn = make_world(tmp_path)
+    assert location_path(conn, 2) == "Novamaire > Quartier des Lilas"
+    assert location_path(conn, None) == "Inconnu"
+
+
+def test_system_prompt_contains_character_and_rules(tmp_path):
+    conn = make_world(tmp_path)
+    character = conn.execute("SELECT * FROM characters").fetchone()
+    prompt = build_system_prompt(
+        conn, character, datetime.fromisoformat("2087-03-15T20:30"), "La magie n'existe pas."
+    )
+    assert "Mira" in prompt
+    assert "Ironique" in prompt
+    assert "Novamaire > Quartier des Lilas" in prompt
+    assert "La magie n'existe pas." in prompt
+    assert "20:30" in prompt
+
+
+def test_build_llm_messages_respects_budget(tmp_path):
+    conn = make_world(tmp_path)
+    session = conn.execute("INSERT INTO sessions (character_id) VALUES (1)").lastrowid
+    for i in range(50):
+        conn.execute(
+            "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, ?, ?)",
+            (session, "2087-03-15T08:00", "user", "x" * 2000),
+        )
+    conn.commit()
+    messages = build_llm_messages(conn, session, "sys", recent_budget_tokens=1100, chars_per_token=4)
+    assert len(messages) == 3
+    assert messages[0] == {"role": "system", "content": "sys"}
+    assert messages[-1]["role"] == "user"
+    assert messages[-1]["content"] == "x" * 2000
+
+
+def test_narrator_messages_are_prefixed(tmp_path):
+    conn = make_world(tmp_path)
+    session = conn.execute("INSERT INTO sessions (character_id) VALUES (1)").lastrowid
+    conn.execute(
+        "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, 'narrator', 'Il pleut.')",
+        (session, "2087-03-15T08:00"),
+    )
+    conn.commit()
+    messages = build_llm_messages(conn, session, "sys", recent_budget_tokens=1000, chars_per_token=4)
+    assert messages[1]["role"] == "user"
+    assert messages[1]["content"].startswith("[Narration]")
+
+
+def test_estimate_tokens_counts_chars():
+    assert estimate_tokens("a" * 400, 4) == 101
