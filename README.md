@@ -1,15 +1,18 @@
 # TownEngine
 
-Système de roleplay local avec gestion du temps, des lieux et des personnages, propulsé par un LLM local (koboldcpp).
+Système de roleplay local avec gestion du temps, des lieux et des personnages, propulsé par un LLM local (koboldcpp, API compatible OpenAI).
 
 ## Vision
 
-- Chat avec un ou plusieurs personnages, l'utilisateur parle en tant que son personnage ou en tant que narrateur.
-- Horloge du monde simulée : le temps n'avance que sur action.
-- Graphe de lieux hiérarchique (monde → ville → quartier → bâtiment → pièce).
-- Schedules par personnage, simulation du temps (locale puis globale), mémoire d'interactions.
+- Chat avec un ou plusieurs personnages ; l'utilisateur parle en tant que son personnage (persona) ou en tant que narrateur.
+- Horloge du monde simulée : le temps n'avance que sur action (jamais en temps réel).
+- Graphe de lieux hiérarchique (ville → quartier → bar/bibliothèque → appartement), extensible à la volée.
+- Schedules par personnage (règles récurrentes + exceptions datées), position résolue à tout instant.
+- Journal du monde : faits, interactions entre paires de personnages, mutations — tout horodaté en temps in-world.
+- L'IA peut modifier les données du monde (mutations) ; l'utilisateur reste maître du monde.
+- Plusieurs mondes indépendants, chacun avec sa base, ses règles et son horloge.
 
-Feuille de route détaillée : voir les PR.
+Feuille de route d'origine : voir [docs/design.md](docs/design.md) et les PR. Référence technique : [docs/architecture.md](docs/architecture.md).
 
 | Jalon | Contenu | État |
 |---|---|---|
@@ -19,6 +22,9 @@ Feuille de route détaillée : voir les PR.
 | M3 | Skip global (simulation de tous les persos) | ✅ |
 | M4 | Multi-persos en scène + persona utilisateur | ✅ |
 | M5 | Mutations du monde par l'IA (schedules, traits, lieux, relations) | ✅ |
+| UI 1 | Refonte : panneau à gauche (Scène/Lieux/Personnages/Journal/Session), fiche personnage dans l'écran principal | ✅ |
+| UI 2 | Création assistée de personnage (pipeline LLM en 2 appels) | ✅ |
+| Mondes | Multi-mondes : page dédiée, règles par monde, duplication d'un monde | ✅ |
 
 ## Installation
 
@@ -30,14 +36,14 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Lancez koboldcpp avec son serveur API activé (`--host` dans l'UI de koboldcpp), puis :
+Lancez koboldcpp avec son serveur API activé, puis :
 
 ```bash
-python -m app.seed
+python -m app.seed            # monde de test (optionnel, --force pour réinitialiser)
 uvicorn app.main:app --host 127.0.0.1 --port 8420
 ```
 
-Ouvrez http://127.0.0.1:8420
+Ouvrez http://127.0.0.1:8420 — la page de gestion des mondes est sur http://127.0.0.1:8420/worlds.html (ou bouton 🌐 Mondes dans le panneau).
 
 ## Configuration
 
@@ -49,19 +55,23 @@ url = "http://localhost:5001"     # endpoint koboldcpp (API compatible OpenAI)
 model = "local"
 
 [world]
-start_time = "2087-03-15T08:00"   # date/heure de départ du monde
-minutes_per_message = 2           # avancée du temps par échange
+start_time = "2087-03-15T08:00"   # date/heure de départ des nouveaux mondes
+minutes_per_message = 2           # avancée du temps par échange (0 = pause par défaut)
 
 [server]
 host = "127.0.0.1"
 port = 8420
 ```
 
-Les règles du monde se placent dans `data/world_rules.md` (texte court injecté dans le prompt système).
+## Mondes multiples
+
+- Un monde = un fichier SQLite dans `data/worlds/` ; le monde courant est mémorisé dans `data/worlds.json`.
+- Au premier lancement, une base `data/townengine.db` existante est enregistrée automatiquement comme monde « townengine ».
+- Chaque monde possède ses propres **règles du monde** (éditées depuis la page Mondes), stockées dans sa base. Un `data/world_rules.md` préexistant est importé une seule fois au premier ouvert, puis le fichier devient inutile.
+- **Dupliquer** un monde copie sa définition (lieux, personnages, positions actuelles, schedules, exceptions, traits, relations, règles) mais pas la partie jouée (sessions, messages, journal, interactions, mutations) ; l'horloge repart au début.
 
 ## Tests
 
 ```bash
-pip install -r requirements-dev.txt
 pytest
 ```
