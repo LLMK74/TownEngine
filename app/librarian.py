@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
+from .mutator import MUTATOR_VERSION, apply_mutation
 from .schedule import iso_minutes
 
 LIBRARIAN_VERSION = 1
@@ -12,12 +13,25 @@ LIBRARIAN_SYSTEM = """Tu es l'archiviste d'un monde de roleplay. On te donne les
 d'une conversation avec leur date dans le monde. Extrais uniquement les informations durables au
 format JSON strict :
 {"interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu ou null", "summary": "résumé factuel", "importance": 2}],
- "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "résumé factuel", "importance": 1}]}
+ "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "résumé factuel", "importance": 1}],
+ "mutations": []}
 Règles :
 - interactions = échanges notables ENTRE deux personnages ou plus ; events = faits concernant un seul personnage ou le monde.
 - importance : 1 anodin, 2 notable, 3 majeur.
 - N'invente rien, n'extrapole pas. Ignore salutations et frivolités. Utilise les dates des messages.
-- Réponds UNIQUEMENT avec le JSON."""
+- Réponds UNIQUEMENT avec le JSON.
+
+Mutations : si un événement INHABITUEL et DURABLE change la vie d'un personnage (enlèvement,
+maladie, nouvel hobby, déménagement, brouille, rupture, perte d'emploi), propose des mutations
+dans la liste "mutations". Sinon laisse la liste vide. Types possibles :
+- {"kind": "schedule_override", "character": "Nom", "date_start": "YYYY-MM-DD", "date_end": "YYYY-MM-DD", "location": "Nom du lieu ou absent", "activity": "texte", "reason": "motif"}
+- {"kind": "schedule_add", "character": "Nom", "days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu", "activity": "texte"}
+- {"kind": "schedule_remove", "character": "Nom", "schedule_id": 123}
+- {"kind": "location_move", "character": "Nom", "location": "Nom du lieu existant", "note": "texte"}
+- {"kind": "location_create", "name": "Nouveau lieu", "parent": "Lieu parent existant", "description": "texte"}
+- {"kind": "trait_add", "character": "Nom", "trait": "blessé, méfiant envers X…"}
+- {"kind": "relation_update", "characters": ["NomA", "NomB"], "status": "brouille, amis, amoureux…", "note": "texte"}
+Les jours : 1=lundi … 7=dimanche. Utilise les ids entre crochets pour schedule_remove."""
 
 
 class LLMStubError(RuntimeError):
@@ -85,7 +99,19 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         for row in conn.execute("SELECT id, name FROM locations").fetchall()
     }
 
-    lines = [f"Personnages connus : {roster}", ""]
+    lines = [f"Personnages connus : {roster}", f"Lieux connus : {', '.join(name.title() for name in locations)}", ""]
+    schedule_lines = [
+        f"[{row['id']}] {row['cname']} : {row['days']} {row['start_time']}-{row['end_time']} @ {row['lname'] or 'aucun'}"
+        for row in conn.execute(
+            "SELECT s.id, s.days, s.start_time, s.end_time, c.name AS cname, l.name AS lname "
+            "FROM schedules s JOIN characters c ON c.id = s.character_id "
+            "LEFT JOIN locations l ON l.id = s.location_id ORDER BY s.id"
+        ).fetchall()
+    ]
+    if schedule_lines:
+        lines.append("Emploi du temps actuels :")
+        lines.extend(schedule_lines)
+        lines.append("")
     for row in rows:
         if row["role"] == "narrator":
             author = "Narration"
@@ -160,9 +186,35 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         )
         created_events += 1
 
+    applied_mutations = 0
+    for entry in data.get("mutations", []):
+        if not isinstance(entry, dict):
+            continue
+        ok = apply_mutation(
+            conn,
+            entry,
+            characters,
+            locations,
+            rows[-1]["timestamp_world"],
+            rows[0]["id"],
+            rows[-1]["id"],
+            model,
+        )
+        if ok:
+            applied_mutations += 1
+            locations = {
+                row["name"].lower(): row["id"]
+                for row in conn.execute("SELECT id, name FROM locations").fetchall()
+            }
+
     conn.execute(
         "UPDATE sessions SET last_extracted_id = ? WHERE id = ?",
         (rows[-1]["id"], session_id),
     )
     conn.commit()
-    return {"interactions": created_interactions, "events": created_events, "processed": len(rows)}
+    return {
+        "interactions": created_interactions,
+        "events": created_events,
+        "mutations": applied_mutations,
+        "processed": len(rows),
+    }

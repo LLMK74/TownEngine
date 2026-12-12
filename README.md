@@ -18,7 +18,7 @@ Feuille de route détaillée : voir les PR.
 | M2 | Mémoire d'interactions + retrieval + librarian | ✅ |
 | M3 | Skip global (simulation de tous les persos) | ✅ |
 | M4 | Multi-persos en scène + persona utilisateur | ✅ |
-| M5 | Mutations du monde par l'IA (schedules, traits, lieux — voir `docs/design.md`) | à venir |
+| M5 | Mutations du monde par l'IA (schedules, traits, lieux, relations) | ✅ |
 
 ## Installation
 

@@ -1,0 +1,237 @@
+import json
+import re
+import sqlite3
+
+from .schedule import iso_minutes
+
+MUTATOR_VERSION = 1
+
+DAYS_RE = re.compile(r"^([1-7])(,[1-7])*$")
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+MUTATION_KINDS = (
+    "schedule_override",
+    "schedule_add",
+    "schedule_remove",
+    "location_move",
+    "location_create",
+    "trait_add",
+    "relation_update",
+)
+
+
+def move_character_now(
+    conn: sqlite3.Connection, character_id: int, location_id: int, when: str, note: str = ""
+) -> None:
+    conn.execute(
+        "UPDATE location_history SET end_time = ? WHERE character_id = ? AND end_time IS NULL",
+        (when, character_id),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time, note) VALUES (?, ?, ?, ?)",
+        (character_id, location_id, when, note),
+    )
+    conn.execute(
+        "UPDATE characters SET current_location_id = ? WHERE id = ?",
+        (location_id, character_id),
+    )
+
+
+def _record(
+    conn: sqlite3.Connection,
+    when: str,
+    kind: str,
+    payload: dict,
+    character_ids: str,
+    location_id: int | None,
+    summary: str,
+    source_start: int | None,
+    source_end: int | None,
+    model: str,
+) -> None:
+    conn.execute(
+        "INSERT INTO mutations (timestamp_world, kind, payload, character_ids, location_id, summary, "
+        "applied, source_message_start, source_message_end, model, mutator_version) "
+        "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+        (
+            when,
+            kind,
+            json.dumps(payload, ensure_ascii=False),
+            character_ids,
+            location_id,
+            summary,
+            source_start,
+            source_end,
+            model,
+            MUTATOR_VERSION,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance) "
+        "VALUES (?, NULL, 'mutation', ?, ?, ?, 3)",
+        (when, character_ids, location_id, summary),
+    )
+
+
+def _name_of(characters: dict[str, int], character_id: int) -> str:
+    for name, cid in characters.items():
+        if cid == character_id:
+            return name.title()
+    return f"#{character_id}"
+
+
+def apply_mutation(
+    conn: sqlite3.Connection,
+    entry: dict,
+    characters: dict[str, int],
+    locations: dict[str, int],
+    when: str,
+    source_start: int | None,
+    source_end: int | None,
+    model: str,
+) -> bool:
+    kind = str(entry.get("kind") or "").strip()
+    if kind not in MUTATION_KINDS:
+        return False
+
+    if kind == "schedule_override":
+        cid = characters.get(str(entry.get("character") or "").lower())
+        date_start = str(entry.get("date_start") or "")
+        date_end = str(entry.get("date_end") or "")
+        if cid is None or not DATE_RE.match(date_start) or not DATE_RE.match(date_end):
+            return False
+        if date_end < date_start:
+            return False
+        location_id = locations.get(str(entry.get("location") or "").lower())
+        activity = str(entry.get("activity") or "").strip()
+        reason = str(entry.get("reason") or "").strip()
+        conn.execute(
+            "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (cid, date_start, date_end, location_id, activity, reason),
+        )
+        summary = (
+            f"Emploi du temps de {_name_of(characters, cid)} modifié du {date_start} au {date_end}"
+            + (f" ({reason or activity})" if reason or activity else "")
+        )
+        _record(conn, when, kind, entry, str(cid), location_id, summary, source_start, source_end, model)
+        return True
+
+    if kind == "schedule_add":
+        cid = characters.get(str(entry.get("character") or "").lower())
+        days = str(entry.get("days") or "")
+        start_time = str(entry.get("start_time") or "")
+        end_time = str(entry.get("end_time") or "")
+        if cid is None or not DAYS_RE.match(days) or not TIME_RE.match(start_time) or not TIME_RE.match(end_time):
+            return False
+        if end_time <= start_time:
+            return False
+        location_id = locations.get(str(entry.get("location") or "").lower())
+        if location_id is None:
+            return False
+        activity = str(entry.get("activity") or "").strip()
+        conn.execute(
+            "INSERT INTO schedules (character_id, days, start_time, end_time, location_id, activity) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (cid, days, start_time, end_time, location_id, activity),
+        )
+        summary = f"Nouvelle règle pour {_name_of(characters, cid)} : {days} {start_time}-{end_time}"
+        _record(conn, when, kind, entry, str(cid), location_id, summary, source_start, source_end, model)
+        return True
+
+    if kind == "schedule_remove":
+        cid = characters.get(str(entry.get("character") or "").lower())
+        try:
+            schedule_id = int(entry.get("schedule_id"))
+        except (TypeError, ValueError):
+            return False
+        rule = conn.execute(
+            "SELECT * FROM schedules WHERE id = ? AND character_id = ?", (schedule_id, cid)
+        ).fetchone() if cid is not None else None
+        if rule is None:
+            return False
+        payload = {
+            **entry,
+            "removed_rule": {
+                "days": rule["days"],
+                "start_time": rule["start_time"],
+                "end_time": rule["end_time"],
+                "location_id": rule["location_id"],
+                "activity": rule["activity"],
+            },
+        }
+        conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
+        summary = f"Règle supprimée pour {_name_of(characters, cid)} (#{schedule_id})"
+        _record(conn, when, kind, payload, str(cid), rule["location_id"], summary, source_start, source_end, model)
+        return True
+
+    if kind == "location_move":
+        cid = characters.get(str(entry.get("character") or "").lower())
+        location_id = locations.get(str(entry.get("location") or "").lower())
+        if cid is None or location_id is None:
+            return False
+        note = str(entry.get("note") or "").strip()
+        move_character_now(conn, cid, location_id, when, note)
+        summary = f"{_name_of(characters, cid)} se déplace à {_name_of_location(conn, location_id)}"
+        _record(conn, when, kind, entry, str(cid), location_id, summary, source_start, source_end, model)
+        return True
+
+    if kind == "location_create":
+        name = str(entry.get("name") or "").strip()
+        if not name or name.lower() in locations:
+            return False
+        parent_id = locations.get(str(entry.get("parent") or "").lower())
+        description = str(entry.get("description") or "").strip()
+        cursor = conn.execute(
+            "INSERT INTO locations (name, parent_id, description) VALUES (?, ?, ?)",
+            (name, parent_id, description),
+        )
+        summary = f"Nouveau lieu : {name}"
+        _record(conn, when, kind, entry, "", cursor.lastrowid, summary, source_start, source_end, model)
+        return True
+
+    if kind == "trait_add":
+        cid = characters.get(str(entry.get("character") or "").lower())
+        trait = str(entry.get("trait") or "").strip()
+        if cid is None or not trait:
+            return False
+        conn.execute(
+            "INSERT INTO character_traits (character_id, trait, start_time) VALUES (?, ?, ?)",
+            (cid, trait, when),
+        )
+        summary = f"{_name_of(characters, cid)} : nouveau trait « {trait} »"
+        _record(conn, when, kind, entry, str(cid), None, summary, source_start, source_end, model)
+        return True
+
+    if kind == "relation_update":
+        ids = sorted(
+            {characters.get(str(name).lower()) for name in entry.get("characters", [])}
+        )
+        ids = [cid for cid in ids if cid is not None]
+        status = str(entry.get("status") or "").strip()
+        if len(ids) != 2 or not status:
+            return False
+        when_iso = when
+        conn.execute(
+            "UPDATE relations SET end_time = ? WHERE end_time IS NULL "
+            "AND ((character_a = ? AND character_b = ?) OR (character_a = ? AND character_b = ?))",
+            (when_iso, ids[0], ids[1], ids[1], ids[0]),
+        )
+        note = str(entry.get("note") or "").strip()
+        conn.execute(
+            "INSERT INTO relations (character_a, character_b, status, start_time, note) VALUES (?, ?, ?, ?, ?)",
+            (ids[0], ids[1], status, when_iso, note),
+        )
+        summary = (
+            f"Relation {_name_of(characters, ids[0])}-{_name_of(characters, ids[1])} : {status}"
+        )
+        _record(conn, when, kind, entry, ",".join(str(i) for i in ids), None, summary, source_start, source_end, model)
+        return True
+
+    return False
+
+
+def _name_of_location(conn: sqlite3.Connection, location_id: int) -> str:
+    row = conn.execute("SELECT name FROM locations WHERE id = ?", (location_id,)).fetchone()
+    return row["name"] if row else f"#{location_id}"

@@ -386,7 +386,10 @@ async function loadEvents() {
     fetch("/api/events?limit=20"),
     fetch("/api/interactions?limit=20"),
   ]);
-  const events = (await eventsRes.json()).map((e) => ({ ...e, tag: e.kind === "skip" ? "⏩" : "📌" }));
+  const events = (await eventsRes.json()).map((e) => ({
+    ...e,
+    tag: e.kind === "skip" || e.kind === "skip_global" ? "⏩" : e.kind === "mutation" ? "🔧" : "📌",
+  }));
   const interactions = (await interactionsRes.json()).map((i) => ({ ...i, tag: "💬" }));
   const merged = [...events, ...interactions].sort(
     (a, b) => (b.timestamp_world + "" + (b.id ?? 0)).localeCompare(a.timestamp_world + "" + (a.id ?? 0))
@@ -418,7 +421,7 @@ $("extract-btn").addEventListener("click", async () => {
       return;
     }
     const data = await res.json();
-    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s) (${data.processed} message(s) analysés).`;
+    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s), ${data.mutations || 0} mutation(s) (${data.processed} message(s) analysés).`;
     await loadEvents();
   } catch (err) {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;

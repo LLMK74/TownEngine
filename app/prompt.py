@@ -83,6 +83,25 @@ def build_system_prompt(
         f"Personnalité : {character['personality'] or 'non définie'}\n"
         f"Description : {character['description'] or 'non définie'}\n"
     )
+    traits = conn.execute(
+        "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+        "ORDER BY id DESC LIMIT 5",
+        (character["id"],),
+    ).fetchall()
+    if traits:
+        sections.append("## État actuel\n" + "\n".join(f"- {t['trait']}" for t in traits) + "\n")
+    relations = conn.execute(
+        "SELECT c.name, r.status FROM relations r "
+        "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "
+        "WHERE (r.character_a = ? OR r.character_b = ?) AND r.end_time IS NULL",
+        (character["id"], character["id"], character["id"]),
+    ).fetchall()
+    if relations:
+        sections.append(
+            "## Relations\n"
+            + "\n".join(f"- {row['name']} : {row['status']}" for row in relations)
+            + "\n"
+        )
     routine = schedule_summary(conn, character["id"])
     if routine:
         sections.append(f"{routine}\n")

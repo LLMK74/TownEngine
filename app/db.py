@@ -114,6 +114,39 @@ CREATE TABLE IF NOT EXISTS interactions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_interactions_time ON interactions(timestamp_world);
+
+CREATE TABLE IF NOT EXISTS character_traits (
+    id INTEGER PRIMARY KEY,
+    character_id INTEGER NOT NULL REFERENCES characters(id),
+    trait TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT
+);
+
+CREATE TABLE IF NOT EXISTS relations (
+    id INTEGER PRIMARY KEY,
+    character_a INTEGER NOT NULL REFERENCES characters(id),
+    character_b INTEGER NOT NULL REFERENCES characters(id),
+    status TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT,
+    note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS mutations (
+    id INTEGER PRIMARY KEY,
+    timestamp_world TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    character_ids TEXT NOT NULL DEFAULT '',
+    location_id INTEGER REFERENCES locations(id),
+    summary TEXT NOT NULL,
+    applied INTEGER NOT NULL DEFAULT 0,
+    source_message_start INTEGER,
+    source_message_end INTEGER,
+    model TEXT,
+    mutator_version INTEGER NOT NULL DEFAULT 1
+);
 """
 
 MIGRATION_COLUMNS = {
