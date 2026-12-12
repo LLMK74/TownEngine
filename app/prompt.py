@@ -106,10 +106,14 @@ def build_system_prompt(
             desc = other["description"] or "personnage du monde"
             lines.append(f"- {other['name']} : {desc}")
         note = (
-            "## Autres personnages présents dans la scène\n"
+            f"## Scène multi-personnages\n"
+            f"Tu incarnes UNIQUEMENT {character['name']}. Les personnages suivants sont présents "
+            "mais incarnés séparément : ne parle jamais à leur place, ne décris pas leurs "
+            "actions ni leurs pensées.\n"
             + "\n".join(lines)
             + "\nDans le transcript, chaque réplique est préfixée par le nom de son auteur. "
-            "Réponds SANS préfixer ta réplique par ton nom.\n"
+            "Ta propre réplique arrive dans la suite de la conversation : réponds SANS la "
+            "préfixer par un nom.\n"
         )
         sections.append(note)
     memories = retrieve_memories(conn, character, world_time, location_id, session_id)
@@ -140,12 +144,23 @@ def retrieve_memories(
     return format_memories(memories)
 
 
+def strip_speaker_prefix(text: str, names: list[str]) -> str:
+    stripped = text.lstrip()
+    for name in sorted(names, key=len, reverse=True):
+        if stripped.lower().startswith(name.lower()):
+            rest = stripped[len(name):]
+            if rest.lstrip().startswith(":"):
+                return rest.lstrip()[1:].lstrip()
+    return text
+
+
 def build_llm_messages(
     conn: sqlite3.Connection,
     session_id: int,
     system_prompt: str,
     recent_budget_tokens: int,
     chars_per_token: int,
+    speaker: str | None = None,
 ) -> list[dict]:
     npc_count = sum(1 for p in session_participants(conn, session_id) if not p["is_user"])
     prefix_names = npc_count > 1
@@ -170,4 +185,15 @@ def build_llm_messages(
             history.append({"role": row["role"], "content": content})
         used += cost
     history.reverse()
-    return [{"role": "system", "content": system_prompt}, *history]
+    messages = [{"role": "system", "content": system_prompt}, *history]
+    if speaker:
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    f"Rappel : tu incarnes {speaker}. Réponds uniquement pour {speaker}, "
+                    "en ton nom, sans préfixer ta réplique par un nom."
+                ),
+            }
+        )
+    return messages

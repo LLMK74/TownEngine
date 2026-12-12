@@ -13,7 +13,13 @@ from .config import Config, load_config
 from .db import connect, init_world_state
 from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
-from .prompt import build_llm_messages, build_system_prompt, get_character, session_participants
+from .prompt import (
+    build_llm_messages,
+    build_system_prompt,
+    get_character,
+    session_participants,
+    strip_speaker_prefix,
+)
 from .schedule import advance_world, iso_minutes
 from .skip import (
     build_global_messages,
@@ -483,6 +489,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         )
         conn.commit()
 
+        participant_names = [p["name"] for p in participants]
+
         async def event_stream():
             saved: list[dict] = []
             yield sse({"type": "start", "world_time": now.isoformat(timespec="minutes")})
@@ -502,6 +510,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     system_prompt,
                     config.recent_budget_tokens,
                     config.chars_per_token,
+                    speaker=responder["name"] if len(responders) > 1 else None,
                 )
                 yield sse(
                     {
@@ -518,7 +527,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 except LLMError as exc:
                     yield sse({"type": "error", "character": responder["name"], "message": str(exc)})
                     continue
-                content = "".join(collected)
+                content = strip_speaker_prefix("".join(collected), participant_names)
                 cursor = conn.execute(
                     "INSERT INTO messages (session_id, timestamp_world, role, content, character_id) "
                     "VALUES (?, ?, 'assistant', ?, ?)",

@@ -452,7 +452,13 @@ $("chat-form").addEventListener("submit", async (event) => {
   const persona = sceneMembers.find((m) => m.is_user);
   addMessage(role, content, null, role === "user" ? persona?.name : null);
   let pendingBody = null;
-  let pendingName = null;
+
+  const dropPending = () => {
+    if (pendingBody) {
+      pendingBody.parentElement.remove();
+      pendingBody = null;
+    }
+  };
 
   try {
     await streamSSE(
@@ -460,21 +466,19 @@ $("chat-form").addEventListener("submit", async (event) => {
       { session_id: sessionId, role, content, advance_minutes: advanceMinutes },
       (evt) => {
         if (evt.type === "char_start") {
-          pendingBody = null;
-          pendingName = evt.character;
+          dropPending();
         } else if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character);
           pendingBody.textContent += evt.text;
           pendingBody.scrollIntoView({ block: "end" });
         } else if (evt.type === "done") {
-          if (pendingBody) pendingBody.parentElement.remove();
+          dropPending();
           for (const m of evt.messages || []) {
             addMessage("assistant", m.content, m.timestamp_world, m.char_name);
           }
           $("world-time").textContent = formatTime(evt.world_time);
         } else if (evt.type === "error") {
-          if (pendingBody) pendingBody.parentElement.remove();
-          pendingBody = null;
+          dropPending();
           addMessage("narrator", `⚠️ ${evt.character ? `${evt.character} : ` : ""}${evt.message}`, null);
         }
       }

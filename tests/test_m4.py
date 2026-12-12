@@ -214,3 +214,51 @@ def test_old_session_without_participants_table_rows(tmp_path):
         events = parse_sse("".join(response.iter_text()))
 
     assert [m["char_name"] for m in events[-1]["messages"]] == ["Mira"]
+
+
+def test_speaker_prefix_stripped_from_reply(tmp_path):
+    class PrefixedLLM:
+        def __init__(self):
+            self.calls = []
+
+        async def stream_chat(self, messages, max_tokens=1024):
+            self.calls.append(messages)
+            yield "Lena : Bonjour Tom, bienvenue à la bibliothèque."
+
+    client, _ = make_client(tmp_path, llm=PrefixedLLM())
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    tom = client.post("/api/characters", json={"name": "Tom"}).json()["id"]
+    lena = client.post("/api/characters", json={"name": "Lena"}).json()["id"]
+    session_id = client.post(
+        "/api/sessions", json={"character_ids": [tom, lena]}
+    ).json()["id"]
+
+    with client.stream(
+        "POST", "/api/chat", json={"session_id": session_id, "content": "Bonjour"}
+    ) as response:
+        events = parse_sse("".join(response.iter_text()))
+
+    saved = events[-1]["messages"]
+    assert saved[0]["char_name"] == "Tom"
+    assert saved[0]["content"] == "Bonjour Tom, bienvenue à la bibliothèque."
+
+    rows = client.get(f"/api/sessions/{session_id}/messages").json()
+    assert rows[1]["content"] == "Bonjour Tom, bienvenue à la bibliothèque."
+
+
+def test_multi_call_has_speaker_reminder(tmp_path):
+    client, llm = make_client(tmp_path)
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    tom = client.post("/api/characters", json={"name": "Tom"}).json()["id"]
+    session_id = client.post(
+        "/api/sessions", json={"character_ids": [mira, tom]}
+    ).json()["id"]
+
+    with client.stream(
+        "POST", "/api/chat", json={"session_id": session_id, "content": "Salut"}
+    ) as response:
+        parse_sse("".join(response.iter_text()))
+
+    assert len(llm.calls) == 2
+    assert "tu incarnes Mira" in llm.calls[0][-1]["content"]
+    assert "tu incarnes Tom" in llm.calls[1][-1]["content"]
