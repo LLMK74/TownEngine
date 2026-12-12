@@ -77,7 +77,7 @@ def test_delete_clean_character_cascades_config(tmp_path):
     assert all(c["id"] != character_id for c in state["characters"])
     schedules = client.get(f"/api/characters/{character_id}/schedules")
     assert schedules.status_code == 200
-    assert schedules.json() == []
+    assert schedules.json() == {"schedules": [], "overrides": []}
 
 
 def test_delete_character_with_messages_blocked(tmp_path):
