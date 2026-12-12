@@ -20,8 +20,9 @@ MUTATION_KINDS = (
     "relation_update",
 )
 
-MUTATOR_SYSTEM = """Tu es le mutateur d'un monde de roleplay. On te donne l'état du monde et une
-consigne. Propose les modifications structurées nécessaires au format JSON strict :
+MUTATOR_SYSTEM = """Tu es le mutateur d'un monde de roleplay. On te donne l'état du monde, les faits
+récents du journal et une consigne. Propose les modifications structurées nécessaires au format
+JSON strict :
 {"mutations": [ ... ]}
 Types possibles :
 - {"kind": "schedule_override", "character": "Nom", "date_start": "YYYY-MM-DD", "date_end": "YYYY-MM-DD", "location": "Nom du lieu ou absent", "activity": "texte", "reason": "motif"}
@@ -31,6 +32,17 @@ Types possibles :
 - {"kind": "location_create", "name": "Nouveau lieu", "parent": "Lieu parent existant", "description": "texte"}
 - {"kind": "trait_add", "character": "Nom", "trait": "blessé, méfiant envers X…"}
 - {"kind": "relation_update", "characters": ["NomA", "NomB"], "status": "brouille, amis, amoureux…", "note": "texte"}
+Stratégie :
+- Un bouleversement TEMPORAIRE (enlèvement, maladie, voyage, disparition) = schedule_override.
+  Ne supprime PAS les règles : elles reprendront d'elles-mêmes après date_end.
+  Sans lieu connu, omets "location" et mets une activité du type "introuvable".
+  date_start = le jour de l'événement (dans les faits récents), date_end = le jour du retour
+  indiqué par la consigne, sinon une durée plausible.
+- schedule_remove = UNIQUEMENT pour un changement DÉFINITIF (perte d'emploi, déménagement).
+- trait_add = l'état durable qui en découle ("enlevée", "blessée", "méfiante").
+- relation_update = exige DEUX personnages différents.
+Exemple : « Mira a été enlevée aujourd'hui, absente une semaine » →
+{"kind": "schedule_override", "character": "Mira", "date_start": "2087-03-22", "date_end": "2087-03-29", "activity": "introuvable", "reason": "enlèvement"}
 Jours : 1=lundi … 7=dimanche. N'invente ni personnage ni lieu : utilise les listes fournies.
 Utilise les dates du monde fournies, au format YYYY-MM-DD. Réponds UNIQUEMENT avec le JSON."""
 
@@ -61,6 +73,26 @@ def build_mutator_messages(
         f"Personnages : {', '.join(characters) or 'aucun'}",
         f"Lieux : {', '.join(locations) or 'aucun'}",
     ]
+    positions = [
+        f"{row['cname']} est à {row['lname'] or 'lieu inconnu'}"
+        for row in conn.execute(
+            "SELECT c.name AS cname, l.name AS lname FROM characters c "
+            "LEFT JOIN locations l ON l.id = c.current_location_id ORDER BY c.id"
+        ).fetchall()
+    ]
+    if positions:
+        lines.append("Positions actuelles : " + "; ".join(positions))
+    recent = [
+        f"[{row['timestamp_world']}] {row['summary']}"
+        for row in conn.execute(
+            "SELECT timestamp_world, summary FROM events "
+            "WHERE kind IN ('fact', 'mutation', 'skip', 'skip_global') "
+            "ORDER BY id DESC LIMIT 8"
+        ).fetchall()
+    ]
+    if recent:
+        lines.append("Faits récents du journal :")
+        lines.extend(reversed(recent))
     schedules = [
         f"[{row['id']}] {row['cname']} : {row['days']} {row['start_time']}-{row['end_time']} @ {row['lname'] or 'aucun'}"
         for row in conn.execute(

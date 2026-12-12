@@ -357,3 +357,21 @@ def test_mutate_endpoint(tmp_path):
         client.post("/api/mutate", json={"instruction": "x", "session_id": 999}).status_code
         == 404
     )
+
+
+def test_mutator_context_includes_recent_events_and_positions(tmp_path):
+    from app.mutator import build_mutator_messages
+
+    conn, mira, tom, bar, city, rule, session = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO events (timestamp_world, kind, character_ids, summary) "
+        "VALUES ('2087-03-22T16:46', 'fact', ?, 'Mira a été enlevée par deux hommes cagoulés')",
+        (str(mira),),
+    )
+    conn.commit()
+    messages = build_mutator_messages(conn, "Elle est absente une semaine", "2087-03-22T17:00")
+    user = messages[1]["content"]
+    assert "Mira a été enlevée" in user
+    assert "Mira est à Bar Le Zinc" in user
+    assert "TEMPORAIRE" in messages[0]["content"]
+    assert "DÉFINITIF" in messages[0]["content"]
