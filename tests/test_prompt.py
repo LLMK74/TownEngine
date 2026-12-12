@@ -74,3 +74,26 @@ def test_narrator_messages_are_prefixed(tmp_path):
 
 def test_estimate_tokens_counts_chars():
     assert estimate_tokens("a" * 400, 4) == 101
+
+
+def test_build_llm_messages_clamped_by_max_context(tmp_path):
+    conn = make_world(tmp_path)
+    session = conn.execute("INSERT INTO sessions (character_id) VALUES (1)").lastrowid
+    for i in range(50):
+        conn.execute(
+            "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, ?, ?)",
+            (session, "2087-03-15T08:00", "user", "x" * 2000),
+        )
+    conn.commit()
+    system_prompt = "s" * 4000
+    messages = build_llm_messages(
+        conn,
+        session,
+        system_prompt,
+        recent_budget_tokens=100000,
+        chars_per_token=4,
+        max_context_tokens=24576,
+    )
+    total = sum(estimate_tokens(m["content"], 4) for m in messages) + 2048
+    assert total <= 24576
+    assert len(messages) < 51
