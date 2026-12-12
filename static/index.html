@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=14">
+  <link rel="stylesheet" href="/style.css?v=15">
 </head>
 <body>
   <main class="layout">
@@ -64,6 +64,12 @@
 
       <div id="view-characters" class="panel-view hidden">
         <ul id="characters" class="characters"></ul>
+
+        <form id="char-gen-form" class="char-form">
+          <h3>Création assistée</h3>
+          <textarea id="char-gen-traits" rows="3" placeholder="Gros traits (ex : Jane, secrétaire à la Tour Meridian, se saoule quand elle peut au Bar Le Zinc)"></textarea>
+          <button type="submit">Compléter avec l'IA</button>
+        </form>
 
         <form id="char-form" class="char-form">
           <h3>Nouveau personnage</h3>
@@ -147,6 +153,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=14"></script>
+  <script src="/app.js?v=15"></script>
 </body>
 </html>

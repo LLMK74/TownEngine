@@ -369,6 +369,39 @@ $("override-form").addEventListener("submit", async (event) => {
   loadSchedules();
 });
 
+$("char-gen-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const traits = $("char-gen-traits").value.trim();
+  if (!traits) return;
+  const genBtn = $("char-gen-form").querySelector("button");
+  genBtn.disabled = true;
+  $("session-status").textContent = "Création du personnage en cours…";
+  try {
+    const res = await fetch("/api/characters/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction: traits }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("session-status").textContent = `⚠️ Création : ${data.detail || res.statusText}`;
+      return;
+    }
+    $("char-gen-traits").value = "";
+    const parts = [`Personnage créé : ${data.name}`];
+    if (data.home) parts.push(`domicile : ${data.home}`);
+    if (data.details?.length) parts.push(data.details.join(" ; "));
+    if (data.rejected?.length) parts.push(`rejetée(s) : ${data.rejected.join(" ; ")}`);
+    $("session-status").textContent = parts.join(" | ");
+    await refresh();
+    selectCharacter(data.id, data.name);
+  } catch (err) {
+    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  } finally {
+    genBtn.disabled = false;
+  }
+});
+
 $("char-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   await fetch("/api/characters", {
