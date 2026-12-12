@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=2">
+  <link rel="stylesheet" href="/style.css?v=3">
 </head>
 <body>
   <main class="layout">
@@ -33,6 +33,7 @@
         <input id="skip-minutes" type="number" min="1" max="43200" placeholder="minutes" required>
         <button type="submit" id="skip-btn">Simuler</button>
       </form>
+      <label class="skip-global-row"><input id="skip-global" type="checkbox"> Monde entier (journal + rencontres)</label>
 
       <h2>Personnages</h2>
       <ul id="characters" class="characters"></ul>
@@ -96,6 +97,6 @@
       <p class="muted" id="llm-url"></p>
     </aside>
   </main>
-  <script src="/app.js?v=2"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

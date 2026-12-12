@@ -98,9 +98,11 @@ textarea, input, select, button {
 .time-controls { display: flex; gap: .4rem; margin: .5rem 0; }
 .time-controls button { flex: 1; cursor: pointer; font-size: .8rem; }
 
-.skip-form { display: flex; gap: .4rem; margin-bottom: .75rem; }
+.skip-form { display: flex; gap: .4rem; }
 .skip-form input { flex: 1; }
 .skip-form button { cursor: pointer; }
+
+.skip-global-row { display: flex; align-items: center; gap: .4rem; margin: .4rem 0 .75rem; font-size: .8rem; color: var(--muted); cursor: pointer; }
 
 .character-item { display: flex; justify-content: space-between; cursor: pointer; }
 .character-item:hover { background: var(--bg); }

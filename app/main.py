@@ -15,7 +15,14 @@ from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
 from .prompt import build_llm_messages, build_system_prompt, get_character
 from .schedule import advance_world, iso_minutes
-from .skip import build_skip_messages, fallback_summary
+from .skip import (
+    build_global_messages,
+    build_skip_messages,
+    fallback_summary,
+    find_copresence,
+    parse_global_reply,
+    record_global_interactions,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -72,6 +79,11 @@ class AdvanceIn(BaseModel):
 class SkipIn(BaseModel):
     session_id: int
     minutes: int = Field(gt=0, le=24 * 60 * 30)
+
+
+class SkipGlobalIn(BaseModel):
+    minutes: int = Field(gt=0, le=24 * 60 * 30)
+    session_id: int | None = None
 
 
 def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
@@ -133,6 +145,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
     @app.get("/api/sessions/{session_id}/messages")
     async def list_messages(session_id: int):
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
         rows = conn.execute(
             "SELECT id, timestamp_world, role, content FROM messages WHERE session_id = ? ORDER BY id",
             (session_id,),
@@ -276,17 +290,19 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         t0 = clock.now()
         t1 = t0 + timedelta(minutes=payload.minutes)
-        try:
-            await librarian_extract(conn, app.state.llm, payload.session_id, config.llm_model)
-        except Exception:
-            pass
-        moves = advance_world(conn, t0, t1)
-        clock.set(t1)
-        skip_messages = build_skip_messages(conn, moves, t0, t1)
 
         async def event_stream():
             collected: list[str] = []
             yield sse({"type": "start", "world_time": iso_minutes(t0)})
+            yield sse({"type": "status", "text": "Extraction des faits de la discussion…"})
+            try:
+                await librarian_extract(conn, app.state.llm, payload.session_id, config.llm_model)
+            except Exception:
+                pass
+            yield sse({"type": "status", "text": "Simulation des déplacements…"})
+            moves = advance_world(conn, t0, t1)
+            clock.set(t1)
+            skip_messages = build_skip_messages(conn, moves, t0, t1)
             try:
                 async for delta in app.state.llm.stream_chat(skip_messages):
                     collected.append(delta)
@@ -311,6 +327,67 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     "type": "done",
                     "message": {"timestamp_world": iso_minutes(t1), "role": "narrator", "content": label},
                     "world_time": iso_minutes(t1),
+                }
+            )
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    @app.post("/api/skip/global")
+    async def skip_global(payload: SkipGlobalIn):
+        if payload.session_id is not None and conn.execute(
+            "SELECT 1 FROM sessions WHERE id = ?", (payload.session_id,)
+        ).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
+
+        t0 = clock.now()
+        t1 = t0 + timedelta(minutes=payload.minutes)
+
+        async def event_stream():
+            collected: list[str] = []
+            yield sse({"type": "start", "world_time": iso_minutes(t0)})
+            yield sse({"type": "status", "text": "Extraction des faits de toutes les sessions…"})
+            for session in conn.execute("SELECT id FROM sessions").fetchall():
+                try:
+                    await librarian_extract(conn, app.state.llm, session["id"], config.llm_model)
+                except Exception:
+                    pass
+            yield sse({"type": "status", "text": "Simulation des déplacements du monde…"})
+            moves = advance_world(conn, t0, t1)
+            clock.set(t1)
+            meetings = find_copresence(moves)
+            global_messages = build_global_messages(conn, moves, meetings, t0, t1)
+            yield sse({"type": "status", "text": "Simulation du monde en cours…"})
+            try:
+                async for delta in app.state.llm.stream_chat(global_messages):
+                    collected.append(delta)
+            except Exception as exc:
+                note = f"{exc}" if isinstance(exc, LLMError) else "erreur inattendue du LLM"
+                collected = [f"(simulation déterministe, LLM indisponible : {note}) "]
+            resume, entries = parse_global_reply("".join(collected))
+            if entries:
+                recorded = record_global_interactions(conn, entries, meetings, config.llm_model)
+            else:
+                recorded = 0
+            if not resume:
+                resume = fallback_summary(conn, moves)
+            hours, minutes = divmod(payload.minutes, 60)
+            label = f"Saut global de {hours} h {minutes:02d} ({iso_minutes(t0)} → {iso_minutes(t1)}) : {resume}"
+            conn.execute(
+                "INSERT INTO events (timestamp_world, time_end, kind, character_ids, summary) VALUES (?, ?, 'skip_global', '', ?)",
+                (iso_minutes(t0), iso_minutes(t1), resume),
+            )
+            if payload.session_id is not None:
+                conn.execute(
+                    "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, 'narrator', ?)",
+                    (payload.session_id, iso_minutes(t1), label),
+                )
+            conn.commit()
+            yield sse(
+                {
+                    "type": "done",
+                    "message": {"timestamp_world": iso_minutes(t1), "role": "narrator", "content": label},
+                    "world_time": iso_minutes(t1),
+                    "interactions": recorded,
                 }
             )
 

@@ -343,6 +343,7 @@ async function startSession() {
   });
   const data = await res.json();
   sessionId = data.id;
+  localStorage.setItem("townengine_session", String(sessionId));
   $("session-status").textContent = `Session #${sessionId} ouverte`;
   messagesEl.innerHTML = "";
 }
@@ -423,28 +424,43 @@ $("skip-form").addEventListener("submit", async (event) => {
   }
   const minutes = Number($("skip-minutes").value);
   if (!minutes) return;
+  const global = $("skip-global").checked;
+  if (!sessionId && !global) {
+    $("session-status").textContent = "Ouvrez une session d'abord (ou cochez « Monde entier »).";
+    return;
+  }
   $("skip-btn").disabled = true;
+  $("session-status").textContent = "Simulation en cours…";
   let pendingBody = null;
   try {
-    await streamSSE("/api/skip/local", { session_id: sessionId, minutes }, (evt) => {
-      if (evt.type === "delta") {
-        if (!pendingBody) pendingBody = addMessage("narrator", "", null);
-        pendingBody.textContent += evt.text;
-        pendingBody.scrollIntoView({ block: "end" });
-      } else if (evt.type === "done") {
-        if (pendingBody) pendingBody.parentElement.remove();
-        addMessage("narrator", evt.message.content, evt.message.timestamp_world);
-        $("world-time").textContent = formatTime(evt.world_time);
-      } else if (evt.type === "error") {
-        if (pendingBody) pendingBody.parentElement.remove();
-        addMessage("narrator", `⚠️ ${evt.message}`, null);
+    await streamSSE(
+      global ? "/api/skip/global" : "/api/skip/local",
+      { session_id: sessionId, minutes },
+      (evt) => {
+        if (evt.type === "delta") {
+          if (!pendingBody) pendingBody = addMessage("narrator", "", null);
+          pendingBody.textContent += evt.text;
+          pendingBody.scrollIntoView({ block: "end" });
+        } else if (evt.type === "status") {
+          if (!pendingBody) pendingBody = addMessage("narrator", "", null);
+          pendingBody.textContent = evt.text;
+          pendingBody.scrollIntoView({ block: "end" });
+        } else if (evt.type === "done") {
+          if (pendingBody) pendingBody.parentElement.remove();
+          addMessage("narrator", evt.message.content, evt.message.timestamp_world);
+          $("world-time").textContent = formatTime(evt.world_time);
+        } else if (evt.type === "error") {
+          if (pendingBody) pendingBody.parentElement.remove();
+          addMessage("narrator", `⚠️ ${evt.message}`, null);
+        }
       }
-    });
+    );
     await refresh();
   } catch (err) {
     addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
   } finally {
     $("skip-btn").disabled = false;
+    $("session-status").textContent = "";
   }
 });
 
@@ -455,6 +471,17 @@ $("content").addEventListener("keydown", (event) => {
   }
 });
 
-refresh().then(() => {
-  if (locations.length === 0) return;
+refresh().then(async () => {
+  const saved = Number(localStorage.getItem("townengine_session"));
+  if (!saved) return;
+  const res = await fetch(`/api/sessions/${saved}/messages`);
+  if (!res.ok) {
+    localStorage.removeItem("townengine_session");
+    return;
+  }
+  sessionId = saved;
+  const rows = await res.json();
+  messagesEl.innerHTML = "";
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world);
+  $("session-status").textContent = `Session #${sessionId} restaurée`;
 });
