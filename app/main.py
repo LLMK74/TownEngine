@@ -212,6 +212,17 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             conn.commit()
         return {"ok": True}
 
+    @app.delete("/api/sessions/{session_id}/characters/{character_id}")
+    async def remove_participant(session_id: int, character_id: int):
+        if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+            raise HTTPException(404, "Session inconnue")
+        conn.execute(
+            "DELETE FROM session_characters WHERE session_id = ? AND character_id = ?",
+            (session_id, character_id),
+        )
+        conn.commit()
+        return {"ok": True}
+
     @app.get("/api/sessions/{session_id}/messages")
     async def list_messages(session_id: int):
         if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:

@@ -93,10 +93,10 @@ document.querySelectorAll(".panel-tabs button").forEach((btn) => {
 
 $("goto-session-btn").addEventListener("click", () => switchView("session"));
 
-function updateParticipantSelect(npcs) {
+function updateParticipantSelect(characters) {
   const addSelect = $("add-participant-select");
   addSelect.innerHTML = "";
-  const others = npcs.filter((c) => !sceneMembers.some((m) => m.id === c.id));
+  const others = characters.filter((c) => !sceneMembers.some((m) => m.id === c.id));
   if (!sessionId || others.length === 0) {
     addSelect.disabled = true;
     $("add-participant-btn").disabled = true;
@@ -107,7 +107,7 @@ function updateParticipantSelect(npcs) {
   for (const c of others) {
     const opt = document.createElement("option");
     opt.value = c.id;
-    opt.textContent = c.name;
+    opt.textContent = c.is_user ? `${c.name} (toi)` : c.name;
     addSelect.appendChild(opt);
   }
 }
@@ -139,11 +139,20 @@ async function loadParticipants() {
     const loc = document.createElement("span");
     loc.className = "loc";
     loc.textContent = byId[m.id]?.location_name || "lieu inconnu";
-    li.append(name, loc);
+    const del = document.createElement("button");
+    del.className = "member-remove";
+    del.textContent = "✕";
+    del.title = "Retirer de la scène";
+    del.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await fetch(`/api/sessions/${sessionId}/characters/${m.id}`, { method: "DELETE" });
+      await loadParticipants();
+    });
+    li.append(name, loc, del);
     li.addEventListener("click", () => selectCharacter(m.id, m.name));
     list.appendChild(li);
   }
-  updateParticipantSelect(state.characters.filter((c) => !c.is_user));
+  updateParticipantSelect(state.characters);
 }
 
 function selectCharacter(id, name) {

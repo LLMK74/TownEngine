@@ -262,3 +262,33 @@ def test_multi_call_has_speaker_reminder(tmp_path):
     assert len(llm.calls) == 2
     assert "tu incarnes Mira" in llm.calls[0][-1]["content"]
     assert "tu incarnes Tom" in llm.calls[1][-1]["content"]
+
+
+def test_persona_can_join_and_leave_scene(tmp_path):
+    client, _ = make_client(tmp_path)
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    alex = client.post(
+        "/api/characters", json={"name": "Alex", "is_user": True}
+    ).json()["id"]
+
+    session_id = client.post("/api/sessions", json={"character_id": mira}).json()["id"]
+    names = [p["name"] for p in client.get(f"/api/sessions/{session_id}/characters").json()]
+    assert names == ["Mira"]
+
+    assert (
+        client.post(
+            f"/api/sessions/{session_id}/characters", json={"character_id": alex}
+        ).status_code
+        == 200
+    )
+    names = [p["name"] for p in client.get(f"/api/sessions/{session_id}/characters").json()]
+    assert names == ["Mira", "Alex"]
+
+    response = client.delete(f"/api/sessions/{session_id}/characters/{alex}")
+    assert response.status_code == 200
+    names = [p["name"] for p in client.get(f"/api/sessions/{session_id}/characters").json()]
+    assert names == ["Mira"]
+
+    assert (
+        client.delete(f"/api/sessions/{session_id}/characters/{alex}").status_code == 200
+    )
