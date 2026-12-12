@@ -347,3 +347,25 @@ textarea, input, select, button {
   color: var(--accent);
   font-weight: 600;
 }
+
+.rules-editor {
+  border-top: 1px solid var(--border);
+  padding-top: .5rem;
+}
+
+.rules-editor h3 {
+  margin: .25rem 0 .4rem;
+}
+
+.rules-editor textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.rules-editor .secondary {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-size: .8rem;
+}

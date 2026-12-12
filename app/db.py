@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS world_state (
     world_time TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS world_rules (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    content TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
     id INTEGER PRIMARY KEY,
     character_id INTEGER NOT NULL REFERENCES characters(id),

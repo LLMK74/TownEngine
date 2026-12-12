@@ -143,14 +143,40 @@ async function switchWorld(url, body) {
     $("session-status").textContent = `Monde « ${data.name} » ouvert.`;
     $("world-screen").classList.add("hidden");
     await refresh();
+    loadRules();
   } catch (err) {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
   }
 }
 
+async function loadRules() {
+  const res = await fetch("/api/rules");
+  const data = await res.json();
+  $("world-rules").value = data.content || "";
+  $("rules-status").textContent = "";
+}
+
+$("rules-save").addEventListener("click", async () => {
+  try {
+    const res = await fetch("/api/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: $("world-rules").value }),
+    });
+    if (!res.ok) {
+      $("rules-status").textContent = `⚠️ ${res.statusText}`;
+      return;
+    }
+    $("rules-status").textContent = "Règles enregistrées.";
+  } catch (err) {
+    $("rules-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
+});
+
 $("worlds-btn").addEventListener("click", () => {
   $("world-screen").classList.remove("hidden");
   loadWorlds();
+  loadRules();
 });
 
 $("world-form").addEventListener("submit", async (event) => {

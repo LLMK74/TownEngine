@@ -84,6 +84,36 @@ def test_worlds_endpoints_flow(tmp_path):
     assert client.post("/api/worlds/open", json={"name": "Inconnu"}).status_code == 404
 
 
+def test_rules_are_per_world(tmp_path):
+    from app.config import Config
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    config = Config(
+        llm_url="http://localhost:5001",
+        llm_model="local",
+        world_start_time="2087-03-22T08:00",
+        minutes_per_message=0,
+        recent_budget_tokens=4096,
+        chars_per_token=4,
+        server_host="127.0.0.1",
+        server_port=8420,
+        base_dir=tmp_path,
+    )
+    client = TestClient(create_app(config, llm=SilentLLM()))
+
+    assert client.get("/api/rules").json()["content"] == ""
+    saved = client.post("/api/rules", json={"content": "La magie est interdite en pleine journée."})
+    assert saved.status_code == 200
+    assert client.get("/api/rules").json()["content"].startswith("La magie")
+
+    client.post("/api/worlds", json={"name": "Aventure"})
+    assert client.get("/api/rules").json()["content"] == ""
+
+    client.post("/api/worlds/open", json={"name": "Premier monde"})
+    assert client.get("/api/rules").json()["content"].startswith("La magie")
+
+
 class SilentLLM:
     async def stream_chat(self, messages, max_tokens=1024):
         yield "{}"
