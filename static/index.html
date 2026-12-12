@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=15">
+  <link rel="stylesheet" href="/style.css?v=16">
 </head>
 <body>
   <main class="layout">
@@ -120,13 +120,14 @@
           <h2 id="detail-name"></h2>
         </div>
         <p class="muted" id="detail-location"></p>
-        <div class="detail-section">
-          <h3>Description</h3>
-          <p id="detail-description" class="detail-text"></p>
-          <h3>Personnalité</h3>
-          <p id="detail-personality" class="detail-text"></p>
-        </div>
-        <div id="schedule-editor" class="schedule-editor">
+        <div class="detail-columns">
+          <div class="detail-section">
+            <h3>Description</h3>
+            <p id="detail-description" class="detail-text"></p>
+            <h3>Personnalité</h3>
+            <p id="detail-personality" class="detail-text"></p>
+          </div>
+          <div id="schedule-editor" class="schedule-editor">
           <h3 id="schedule-title">Emploi du temps</h3>
           <ul id="schedule-list" class="schedule-list"></ul>
           <form id="schedule-form" class="schedule-form">
@@ -149,6 +150,7 @@
             <input id="ov-reason" placeholder="Motif (ex : enlevé, malade…)">
             <button type="submit">Ajouter l'exception</button>
           </form>
+          </div>
         </div>
       </div>
     </section>
