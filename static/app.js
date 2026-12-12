@@ -423,23 +423,32 @@ $("skip-form").addEventListener("submit", async (event) => {
   }
   const minutes = Number($("skip-minutes").value);
   if (!minutes) return;
+  const global = $("skip-global").checked;
   $("skip-btn").disabled = true;
   let pendingBody = null;
   try {
-    await streamSSE("/api/skip/local", { session_id: sessionId, minutes }, (evt) => {
-      if (evt.type === "delta") {
-        if (!pendingBody) pendingBody = addMessage("narrator", "", null);
-        pendingBody.textContent += evt.text;
-        pendingBody.scrollIntoView({ block: "end" });
-      } else if (evt.type === "done") {
-        if (pendingBody) pendingBody.parentElement.remove();
-        addMessage("narrator", evt.message.content, evt.message.timestamp_world);
-        $("world-time").textContent = formatTime(evt.world_time);
-      } else if (evt.type === "error") {
-        if (pendingBody) pendingBody.parentElement.remove();
-        addMessage("narrator", `⚠️ ${evt.message}`, null);
+    await streamSSE(
+      global ? "/api/skip/global" : "/api/skip/local",
+      global ? { session_id: sessionId, minutes } : { session_id: sessionId, minutes },
+      (evt) => {
+        if (evt.type === "delta") {
+          if (!pendingBody) pendingBody = addMessage("narrator", "", null);
+          pendingBody.textContent += evt.text;
+          pendingBody.scrollIntoView({ block: "end" });
+        } else if (evt.type === "status") {
+          if (!pendingBody) pendingBody = addMessage("narrator", "", null);
+          pendingBody.textContent = evt.text;
+          pendingBody.scrollIntoView({ block: "end" });
+        } else if (evt.type === "done") {
+          if (pendingBody) pendingBody.parentElement.remove();
+          addMessage("narrator", evt.message.content, evt.message.timestamp_world);
+          $("world-time").textContent = formatTime(evt.world_time);
+        } else if (evt.type === "error") {
+          if (pendingBody) pendingBody.parentElement.remove();
+          addMessage("narrator", `⚠️ ${evt.message}`, null);
+        }
       }
-    });
+    );
     await refresh();
   } catch (err) {
     addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);

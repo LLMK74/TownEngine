@@ -16,7 +16,7 @@ Feuille de route détaillée : voir les PR.
 | M0 | Chat 1 perso + koboldcpp + horloge in-world | ✅ |
 | M1 | Lieux + schedules + skip temporel local | ✅ |
 | M2 | Mémoire d'interactions + retrieval + librarian | ✅ |
-| M3 | Skip global (simulation de tous les persos) | à venir |
+| M3 | Skip global (simulation de tous les persos) | ✅ |
 | M4 | Multi-persos en scène + narrateur avancé | à venir |
 | M5 | Mutations du monde par l'IA (schedules, traits, lieux — voir `docs/design.md`) | à venir |
 
