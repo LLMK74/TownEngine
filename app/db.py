@@ -37,6 +37,53 @@ CREATE TABLE IF NOT EXISTS world_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     world_time TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS schedules (
+    id INTEGER PRIMARY KEY,
+    character_id INTEGER NOT NULL REFERENCES characters(id),
+    days TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    location_id INTEGER REFERENCES locations(id),
+    activity TEXT NOT NULL DEFAULT '',
+    CHECK (end_time > start_time)
+);
+
+CREATE TABLE IF NOT EXISTS schedule_overrides (
+    id INTEGER PRIMARY KEY,
+    character_id INTEGER NOT NULL REFERENCES characters(id),
+    date_start TEXT NOT NULL,
+    date_end TEXT NOT NULL,
+    location_id INTEGER REFERENCES locations(id),
+    activity TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    CHECK (date_end >= date_start)
+);
+
+CREATE TABLE IF NOT EXISTS location_history (
+    id INTEGER PRIMARY KEY,
+    character_id INTEGER NOT NULL REFERENCES characters(id),
+    location_id INTEGER NOT NULL REFERENCES locations(id),
+    start_time TEXT NOT NULL,
+    end_time TEXT,
+    note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_location_history_open
+    ON location_history(character_id, end_time);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    timestamp_world TEXT NOT NULL,
+    time_end TEXT,
+    kind TEXT NOT NULL,
+    character_ids TEXT NOT NULL DEFAULT '',
+    location_id INTEGER REFERENCES locations(id),
+    summary TEXT NOT NULL,
+    superseded_by INTEGER REFERENCES events(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_time ON events(timestamp_world);
 """
 
 

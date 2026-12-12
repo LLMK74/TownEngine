@@ -14,7 +14,7 @@ Feuille de route détaillée : voir les PR.
 | Jalon | Contenu | État |
 |---|---|---|
 | M0 | Chat 1 perso + koboldcpp + horloge in-world | ✅ |
-| M1 | Lieux + schedules + skip temporel local | à venir |
+| M1 | Lieux + schedules + skip temporel local | ✅ |
 | M2 | Mémoire d'interactions + retrieval + librarian | à venir |
 | M3 | Skip global (simulation de tous les persos) | à venir |
 | M4 | Multi-persos en scène + narrateur avancé | à venir |

@@ -24,17 +24,65 @@
     <aside class="side-panel">
       <h2>Horloge du monde</h2>
       <p id="world-time" class="world-time">—</p>
+      <div class="time-controls">
+        <button data-minutes="15">+15 min</button>
+        <button data-minutes="60">+1 h</button>
+        <button data-minutes="240">+4 h</button>
+      </div>
+      <form id="skip-form" class="skip-form">
+        <input id="skip-minutes" type="number" min="1" max="43200" placeholder="minutes" required>
+        <button type="submit" id="skip-btn">Simuler</button>
+      </form>
 
       <h2>Personnages</h2>
       <ul id="characters" class="characters"></ul>
+
+      <div id="schedule-editor" class="schedule-editor hidden">
+        <h3 id="schedule-title">Emploi du temps</h3>
+        <ul id="schedule-list" class="schedule-list"></ul>
+        <form id="schedule-form" class="schedule-form">
+          <div class="days-row" id="days-row"></div>
+          <div class="schedule-fields">
+            <input id="sched-start" type="time" required>
+            <input id="sched-end" type="time" required>
+            <select id="sched-location"></select>
+          </div>
+          <input id="sched-activity" placeholder="Activité (ex : travail, apéro…)">
+          <button type="submit">Ajouter la règle</button>
+        </form>
+        <form id="override-form" class="schedule-form">
+          <h3>Exception (override)</h3>
+          <div class="schedule-fields">
+            <input id="ov-start" type="date" required>
+            <input id="ov-end" type="date" required>
+            <select id="ov-location"></select>
+          </div>
+          <input id="ov-reason" placeholder="Motif (ex : enlevé, malade…)">
+          <button type="submit">Ajouter l'exception</button>
+        </form>
+      </div>
 
       <form id="char-form" class="char-form">
         <h3>Nouveau personnage</h3>
         <input id="char-name" placeholder="Nom" required>
         <textarea id="char-desc" rows="2" placeholder="Description"></textarea>
         <textarea id="char-personality" rows="2" placeholder="Personnalité"></textarea>
+        <select id="char-location"></select>
         <button type="submit">Créer</button>
       </form>
+
+      <h2>Lieux</h2>
+      <div id="location-tree" class="location-tree"></div>
+      <form id="location-form" class="location-form">
+        <h3>Nouveau lieu</h3>
+        <input id="loc-name" placeholder="Nom" required>
+        <select id="loc-parent"></select>
+        <textarea id="loc-desc" rows="2" placeholder="Description"></textarea>
+        <button type="submit">Créer</button>
+      </form>
+
+      <h2>Journal du monde</h2>
+      <ul id="events" class="events"></ul>
 
       <h2>Session</h2>
       <div class="session-row">

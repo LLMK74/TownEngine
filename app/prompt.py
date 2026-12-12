@@ -1,13 +1,26 @@
 import sqlite3
 from datetime import datetime
 
-from .clock import Clock
+from .schedule import resolve_at, schedule_summary
 
 SYSTEM_HEADER = (
     "Tu es le moteur de roleplay. Incarne strictement le personnage indiqué, "
     "ne parle jamais en son nom propre, ne décris jamais ses pensées internes "
     "autres que les siennes. Réponds en français, dans le ton du personnage.\n"
 )
+
+WEEKDAYS_FR = {1: "lundi", 2: "mardi", 3: "mercredi", 4: "jeudi", 5: "vendredi", 6: "samedi", 7: "dimanche"}
+MONTHS_FR = {
+    1: "janvier", 2: "février", 3: "mars", 4: "avril", 5: "mai", 6: "juin",
+    7: "juillet", 8: "août", 9: "septembre", 10: "octobre", 11: "novembre", 12: "décembre",
+}
+
+
+def format_world_date(dt: datetime) -> str:
+    return (
+        f"{WEEKDAYS_FR[dt.isoweekday()]} {dt.day} {MONTHS_FR[dt.month]} {dt.year}, "
+        f"{dt.strftime('%H:%M')}"
+    )
 
 
 def estimate_tokens(text: str, chars_per_token: int) -> int:
@@ -36,7 +49,8 @@ def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
 
 
 def build_system_prompt(conn: sqlite3.Connection, character: sqlite3.Row, world_time: datetime, world_rules: str) -> str:
-    location_id = character["current_location_id"]
+    resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
+    location_id = resolved if resolved is not None else character["current_location_id"]
     where = location_path(conn, location_id)
     location_desc = ""
     if location_id is not None:
@@ -51,11 +65,18 @@ def build_system_prompt(conn: sqlite3.Connection, character: sqlite3.Row, world_
         f"Personnalité : {character['personality'] or 'non définie'}\n"
         f"Description : {character['description'] or 'non définie'}\n"
     )
-    sections.append(
+    routine = schedule_summary(conn, character["id"])
+    if routine:
+        sections.append(f"{routine}\n")
+    situation = (
         f"## Situation\n"
-        f"Date et heure dans le monde : {world_time.strftime('%A %d %B %Y, %H:%M')}\n"
-        f"Lieu : {where}{location_desc}"
+        f"Date et heure dans le monde : {format_world_date(world_time)}\n"
+        f"Lieu : {where}"
     )
+    if activity:
+        situation += f"\nActivité en cours : {activity}"
+    situation += location_desc
+    sections.append(situation)
     return "\n".join(sections)
 
 

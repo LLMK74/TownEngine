@@ -1,0 +1,164 @@
+from datetime import datetime, time, timedelta
+
+import sqlite3
+
+DAY_NAMES = {1: "lun", 2: "mar", 3: "mer", 4: "jeu", 5: "ven", 6: "sam", 7: "dim"}
+
+
+def parse_hhmm(value: str) -> time:
+    hours, minutes = value.split(":")
+    return time(int(hours), int(minutes))
+
+
+def iso_minutes(dt: datetime) -> str:
+    return dt.isoformat(timespec="minutes")
+
+
+def open_position(conn: sqlite3.Connection, character_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM location_history WHERE character_id = ? AND end_time IS NULL "
+        "ORDER BY id DESC LIMIT 1",
+        (character_id,),
+    ).fetchone()
+
+
+def resolve_at(conn: sqlite3.Connection, character_id: int, dt: datetime) -> tuple[int | None, str | None, str]:
+    day = dt.strftime("%Y-%m-%d")
+    override = conn.execute(
+        "SELECT * FROM schedule_overrides WHERE character_id = ? AND date_start <= ? AND date_end >= ? "
+        "ORDER BY id DESC LIMIT 1",
+        (character_id, day, day),
+    ).fetchone()
+    if override is not None:
+        return override["location_id"], override["activity"] or None, "override"
+    weekday = dt.isoweekday()
+    moment = dt.time()
+    for rule in conn.execute(
+        "SELECT * FROM schedules WHERE character_id = ? ORDER BY id", (character_id,)
+    ):
+        days = {int(d) for d in rule["days"].split(",") if d.strip()}
+        if weekday in days and parse_hhmm(rule["start_time"]) <= moment < parse_hhmm(rule["end_time"]):
+            return rule["location_id"], rule["activity"] or None, "schedule"
+    return None, None, "position"
+
+
+def plan_interval(
+    conn: sqlite3.Connection, character_id: int, t0: datetime, t1: datetime
+) -> list[list]:
+    bounds = {t0, t1}
+    for rule in conn.execute(
+        "SELECT * FROM schedules WHERE character_id = ?", (character_id,)
+    ):
+        start = parse_hhmm(rule["start_time"])
+        end = parse_hhmm(rule["end_time"])
+        day = t0.date()
+        while day <= t1.date():
+            for moment in (start, end):
+                candidate = datetime.combine(day, moment)
+                if t0 < candidate < t1:
+                    bounds.add(candidate)
+            day += timedelta(days=1)
+    marks = sorted(bounds)
+    merged: list[list] = []
+    for start, end in zip(marks, marks[1:]):
+        location, activity, kind = resolve_at(conn, character_id, start + (end - start) / 2)
+        if merged and merged[-1][2] == location and merged[-1][3] == activity:
+            merged[-1][1] = end
+        else:
+            merged.append([start, end, location, activity, kind])
+    return merged
+
+
+def commit_positions(
+    conn: sqlite3.Connection, character_id: int, plan: list[list]
+) -> int | None:
+    open_row = open_position(conn, character_id)
+    current = open_row["location_id"] if open_row else None
+    final = current
+    for start, _end, location, activity, _kind in plan:
+        if location is None or location == current:
+            continue
+        if open_row is not None:
+            conn.execute(
+                "UPDATE location_history SET end_time = ? WHERE id = ?",
+                (iso_minutes(start), open_row["id"]),
+            )
+        cursor = conn.execute(
+            "INSERT INTO location_history (character_id, location_id, start_time, note) VALUES (?, ?, ?, ?)",
+            (character_id, location, iso_minutes(start), activity or ""),
+        )
+        open_row = conn.execute(
+            "SELECT * FROM location_history WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+        current = location
+    if plan and plan[-1][2] is not None:
+        final = plan[-1][2]
+    if final is not None:
+        conn.execute(
+            "UPDATE characters SET current_location_id = ? WHERE id = ?",
+            (final, character_id),
+        )
+    return final
+
+
+def advance_world(conn: sqlite3.Connection, t0: datetime, t1: datetime) -> dict[int, list[list]]:
+    moves: dict[int, list[list]] = {}
+    for row in conn.execute("SELECT id FROM characters ORDER BY id"):
+        plan = plan_interval(conn, row["id"], t0, t1)
+        commit_positions(conn, row["id"], plan)
+        moves[row["id"]] = plan
+    conn.commit()
+    return moves
+
+
+def describe_plan(conn: sqlite3.Connection, character_name: str, plan: list[list]) -> list[str]:
+    lines = []
+    for start, end, location, activity, _kind in plan:
+        if location is None:
+            where = "reste où il est"
+        else:
+            row = conn.execute("SELECT name FROM locations WHERE id = ?", (location,)).fetchone()
+            where = row["name"] if row else "lieu inconnu"
+        label = f"{character_name} : {start.strftime('%H:%M')}–{end.strftime('%H:%M')} — {where}"
+        if activity:
+            label += f" ({activity})"
+        lines.append(label)
+    return lines
+
+
+def format_days(days: str) -> str:
+    numbers = sorted(int(d) for d in days.split(",") if d.strip())
+    if numbers == [1, 2, 3, 4, 5]:
+        return "lun–ven"
+    if numbers == [6, 7]:
+        return "week-end"
+    if numbers == [1, 2, 3, 4, 5, 6, 7]:
+        return "tous les jours"
+    return ", ".join(DAY_NAMES[n] for n in numbers if n in DAY_NAMES)
+
+
+def schedule_summary(conn: sqlite3.Connection, character_id: int) -> str:
+    rules = conn.execute(
+        "SELECT s.*, l.name AS location_name FROM schedules s "
+        "LEFT JOIN locations l ON l.id = s.location_id WHERE s.character_id = ? ORDER BY s.id",
+        (character_id,),
+    ).fetchall()
+    if not rules:
+        return ""
+    lines = ["Emploi du temps hebdomadaire :"]
+    for rule in rules:
+        where = rule["location_name"] or "lieu inconnu"
+        line = f"- {format_days(rule['days'])} {rule['start_time']}–{rule['end_time']} : {where}"
+        if rule["activity"]:
+            line += f" ({rule['activity']})"
+        lines.append(line)
+    overrides = conn.execute(
+        "SELECT * FROM schedule_overrides WHERE character_id = ? AND date_end >= ? ORDER BY date_start",
+        (character_id, datetime.now().strftime("%Y-%m-%d")),
+    ).fetchall()
+    for override in overrides:
+        lines.append(
+            f"- Exception du {override['date_start']} au {override['date_end']}: "
+            f"{override['reason'] or override['activity'] or 'absence'}"
+        )
+    return "\n".join(lines)
