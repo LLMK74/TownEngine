@@ -8,8 +8,11 @@ SKIP_SYSTEM = (
     "Tu es le simulateur d'un monde de roleplay. On te donne la période sautée, l'emploi du "
     "temps suivi par chaque personnage et les événements récents. Rédige un court résumé "
     "(3 à 5 phrases, en français, troisième personne) de ce qui s'est passé pendant cette "
-    "période : déplacements, activités, rencontres plausibles. Ne réinvente pas d'événement "
-    "majeur non suggéré par les données."
+    "période. Ne réinvente pas d'événement majeur non suggéré par les données."
+    "Ignore la routine (dormir, journée de travail ordinaire, trajets habituels) : ne mentionne "
+    "que ce qui sort de l'ordinaire — une rupture de rythme, une absence imprévue, un événement "
+    "récent qui a des conséquences, une rencontre entre personnes qui ne se croisent jamais. "
+    "Si tout s'est déroulé normalement, dis-le en une phrase au lieu d'énumérer les vies tranquillement."
 )
 
 
@@ -76,8 +79,11 @@ les déplacements de chaque personnage et les co-présences détectées (personn
 même moment). Réponds en JSON strict :
 {"resume": "3 à 5 phrases en français, troisième personne, racontant la période pour le monde entier",
  "interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu", "summary": "ce qui s'est dit ou s'est passé", "importance": 1}]}
-Règles : une interaction par co-présence notable, résumé factuel et plausible (discussions,
-conversations d'usage, ambiance), importance 1 anodin à 3 majeur. N'invente pas de déplacement.
+Règles : une interaction seulement si la co-présence a quelque chose de notable. Une rencontre
+est notable si : les deux personnes ne se fréquentent pas habituellement, quelque chose d'inhabituel
+ou d'important s'est dit ou s'est passé, ou un événement récent du journal a des conséquences ici.
+Deux collègues qui travaillent côte à côte toute la journée ou deux personnes qui dorment au même
+endroit ne sont PAS notables. N'invente pas de déplacement.
 Sois concis : "resume" en 3 à 5 phrases, chaque "summary" en une à deux phrases. Si les
 co-présences sont nombreuses, ne garde que les 12 plus notables (priorité aux importance 2-3).
 Réponds UNIQUEMENT avec le JSON."""
