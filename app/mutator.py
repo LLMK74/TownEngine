@@ -18,6 +18,7 @@ def resolve_location_id(locations: dict[str, int], name: str) -> int | None:
         return locations[key]
     return locations.get(re.split(r"\s*\(", key)[0].strip())
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 MUTATION_KINDS = (
     "schedule_override",
@@ -34,7 +35,9 @@ récents du journal et une consigne. Propose les modifications structurées néc
 JSON strict :
 {"mutations": [ ... ]}
 Types possibles :
-- {"kind": "schedule_override", "character": "Nom", "date_start": "YYYY-MM-DD", "date_end": "YYYY-MM-DD", "location": "Nom du lieu ou absent", "activity": "texte", "reason": "motif"}
+- {"kind": "schedule_override", "character": "Nom", "date_start": "YYYY-MM-DD", "date_end": "YYYY-MM-DD", "location": "Nom du lieu ou absent", "activity": "texte", "reason": "motif", "start_time": "HH:MM", "end_time": "HH:MM"}
+  (start_time/end_time optionnels : pour un événement PONCTUEL du jour (entretien, rendez-vous,
+  apéro), donne l'horaire ; sans eux l'exception couvre les journées entières)
 - {"kind": "schedule_add", "character": "Nom", "days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu", "activity": "texte"}
 - {"kind": "schedule_remove", "character": "Nom", "schedule_id": 123}
 - {"kind": "location_move", "character": "Nom", "location": "Nom du lieu existant", "note": "texte"}
@@ -55,7 +58,8 @@ Stratégie :
 - Un événement planifié annoncé (anniversaire, fête, rendez-vous, invitation) = un
   schedule_override pour l'organisateur ET chaque invité, sur la date de l'événement,
   avec l'activité et le lieu indiqués. Résous les jours relatifs (« samedi ») avec la
-  liste "Jours à venir".
+  liste "Jours à venir". Si l'heure de l'événement est connue, remplis start_time/end_time
+  (l'invité reprend sa vie normale avant et après).
 Exemple : « Mira a été enlevée aujourd'hui, absente une semaine » →
 {"kind": "schedule_override", "character": "Mira", "date_start": "2087-03-22", "date_end": "2087-03-29", "activity": "introuvable", "reason": "enlèvement"}
 Jours : 1=lundi … 7=dimanche. N'invente ni personnage ni lieu : utilise les listes fournies.
@@ -266,13 +270,20 @@ def apply_mutation(
         location_id = resolve_location_id(locations, entry.get("location"))
         activity = str(entry.get("activity") or "").strip()
         reason = str(entry.get("reason") or "").strip()
+        start_time = str(entry.get("start_time") or "").strip() or None
+        end_time = str(entry.get("end_time") or "").strip() or None
+        if start_time and not HHMM_RE.match(start_time):
+            return False, "start_time attendu au format HH:MM"
+        if end_time and not HHMM_RE.match(end_time):
+            return False, "end_time attendu au format HH:MM"
         conn.execute(
-            "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (cid, date_start, date_end, location_id, activity, reason),
+            "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason, start_time, end_time) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (cid, date_start, date_end, location_id, activity, reason, start_time, end_time),
         )
+        slot = f" de {start_time} à {end_time}" if start_time and end_time else ""
         summary = (
-            f"Emploi du temps de {_name_of(characters, cid)} modifié du {date_start} au {date_end}"
+            f"Emploi du temps de {_name_of(characters, cid)} modifié du {date_start} au {date_end}{slot}"
             + (f" ({reason or activity})" if reason or activity else "")
         )
         _record(conn, when, kind, entry, str(cid), location_id, summary, source_start, source_end, model)
