@@ -158,12 +158,20 @@ def character_context(conn: sqlite3.Connection, character_ids: set[int]) -> list
                 description = description[:160].rstrip() + "…"
             parts.append(description)
         traits = conn.execute(
-            "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+            "SELECT trait, kind FROM character_traits WHERE character_id = ? AND end_time IS NULL "
             "ORDER BY id",
             (character_id,),
         ).fetchall()
-        if traits:
-            parts.append("traits : " + ", ".join(row["trait"] for row in traits))
+        labels = {"state": "état", "belief": "croit", "goal": "buts"}
+        grouped: dict[str, list[str]] = {}
+        for row in traits:
+            grouped.setdefault(row["kind"] or "state", []).append(row["trait"])
+        for kind in ("state", "belief", "goal"):
+            if grouped.get(kind):
+                parts.append(f"{labels.get(kind, kind)} : " + ", ".join(grouped[kind]))
+        for kind, values in grouped.items():
+            if kind not in labels and values:
+                parts.append(f"{kind} : " + ", ".join(values))
         lines.append("- " + " — ".join(parts))
     return lines
 

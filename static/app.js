@@ -363,7 +363,104 @@ async function loadCharacterDetail() {
     li.addEventListener("click", () => selectCharacter(rel.character_id, rel.name));
     relList.appendChild(li);
   }
+  loadNotes();
+  loadHistory();
 }
+
+const NOTE_GROUPS = [
+  ["state", "États"],
+  ["belief", "Ce qu'il sait et croit"],
+  ["goal", "Ses buts"],
+];
+
+async function loadNotes() {
+  if (!selectedCharacterId) return;
+  const res = await fetch(`/api/characters/${selectedCharacterId}/traits`);
+  const notes = res.ok ? await res.json() : [];
+  const container = $("detail-notes");
+  container.innerHTML = "";
+  const grouped = {};
+  for (const note of notes) {
+    (grouped[note.kind || "state"] ||= []).push(note);
+  }
+  const kinds = [
+    ...NOTE_GROUPS.map(([kind]) => kind).filter((kind) => grouped[kind]?.length),
+    ...Object.keys(grouped).filter((kind) => !NOTE_GROUPS.some(([k]) => k === kind) && grouped[kind]?.length),
+  ];
+  if (kinds.length === 0) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Aucune note.";
+    container.appendChild(p);
+  }
+  for (const kind of kinds) {
+    const label = NOTE_GROUPS.find(([k]) => k === kind)?.[1] || kind;
+    const title = document.createElement("p");
+    title.className = "note-kind";
+    title.textContent = label;
+    container.appendChild(title);
+    for (const note of grouped[kind]) {
+      const row = document.createElement("div");
+      row.className = "note-row";
+      const text = document.createElement("span");
+      text.textContent = note.trait;
+      text.title = formatTime(note.start_time);
+      const del = document.createElement("button");
+      del.textContent = "✕";
+      del.title = "Retirer la note";
+      del.addEventListener("click", async () => {
+        await fetch(`/api/traits/${note.id}`, { method: "DELETE" });
+        loadNotes();
+      });
+      row.append(text, del);
+      container.appendChild(row);
+    }
+  }
+}
+
+$("note-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedCharacterId) return;
+  const text = $("note-text").value.trim();
+  if (!text) return;
+  await fetch(`/api/characters/${selectedCharacterId}/traits`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trait: text, kind: $("note-kind").value }),
+  });
+  $("note-text").value = "";
+  loadNotes();
+});
+
+async function loadHistory() {
+  if (!selectedCharacterId) return;
+  const res = await fetch(`/api/characters/${selectedCharacterId}/history`);
+  const entries = res.ok ? await res.json() : [];
+  const list = $("detail-history");
+  list.innerHTML = "";
+  if (entries.length === 0) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "Rien encore.";
+    list.appendChild(li);
+    return;
+  }
+  const tags = { move: "🚶", interaction: "💬", mutation: "🔧" };
+  for (const entry of entries.slice(0, 40)) {
+    const li = document.createElement("li");
+    const period = entry.time_end
+      ? `${formatTime(entry.timestamp_world)} → ${formatTime(entry.time_end)}`
+      : formatTime(entry.timestamp_world);
+    li.textContent = `${tags[entry.type] || "📌"} ${period} — ${entry.summary}`;
+    list.appendChild(li);
+  }
+}
+
+$("detail-mutate").addEventListener("click", () => {
+  if (!selectedCharacterId) return;
+  const name = $("detail-name").textContent.replace(" (toi)", "");
+  askMutation(`${name} : `);
+});
 
 async function loadLocations() {
   const res = await fetch("/api/locations");

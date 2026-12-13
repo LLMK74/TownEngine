@@ -7,17 +7,21 @@ from typing import AsyncIterator
 from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
 
-LIBRARIAN_VERSION = 1
+LIBRARIAN_VERSION = 2
 
 LIBRARIAN_SYSTEM = """Tu es l'archiviste d'un monde de roleplay. On te donne les derniers échanges
 d'une conversation avec leur date dans le monde. Extrais uniquement les informations durables au
 format JSON strict :
 {"interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu ou null", "summary": "résumé factuel", "importance": 2}],
  "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "résumé factuel", "importance": 1}],
+ "notes": [{"character": "Nom", "kind": "belief", "content": "texte"}],
  "mutations": []}
 Règles :
 - interactions = échanges notables ENTRE deux personnages ou plus ; events = faits concernant un seul personnage ou le monde.
 - importance : 1 anodin, 2 notable, 3 majeur.
+- notes = ce qu'un personnage porte désormais en tête : "belief" (ce qu'il croit vrai ou faux,
+  une info apprise, une rumeur), "goal" (un but, un projet, une intention), "state" (son état
+  physique ou mental durable : blessé, en fuite, méfiant). Une note par personnage, courte.
 - N'invente rien, n'extrapole pas. Ignore salutations et frivolités. Utilise les dates des messages.
 - Réponds UNIQUEMENT avec le JSON.
 
@@ -193,6 +197,21 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         )
         created_events += 1
 
+    created_notes = 0
+    for entry in data.get("notes", []):
+        if not isinstance(entry, dict):
+            continue
+        cid = characters.get(str(entry.get("character") or "").lower())
+        content = str(entry.get("content") or "").strip()
+        if cid is None or not content:
+            continue
+        kind = str(entry.get("kind") or "state").strip() or "state"
+        conn.execute(
+            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
+            (cid, content, kind, rows[-1]["timestamp_world"]),
+        )
+        created_notes += 1
+
     applied_mutations = 0
     rejected_mutations = 0
     for entry in data.get("mutations", []):
@@ -229,6 +248,7 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
     return {
         "interactions": created_interactions,
         "events": created_events,
+        "notes": created_notes,
         "mutations": applied_mutations,
         "mutations_rejected": rejected_mutations,
         "processed": len(rows),

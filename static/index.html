@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=32">
+  <link rel="stylesheet" href="/style.css?v=33">
 </head>
 <body>
   <main class="layout">
@@ -146,6 +146,19 @@
             <p id="detail-personality" class="detail-text"></p>
             <h3>Relations</h3>
             <ul id="detail-relations" class="relations-list"></ul>
+            <h3>Notes</h3>
+            <div id="detail-notes"></div>
+            <form id="note-form" class="char-form">
+              <div class="note-fields">
+                <select id="note-kind">
+                  <option value="state">État</option>
+                  <option value="belief">Croyance</option>
+                  <option value="goal">But</option>
+                </select>
+                <input id="note-text" placeholder="Note (ex : croit que Mira a été enlevée)">
+              </div>
+              <button type="submit">Ajouter la note</button>
+            </form>
             <h3>Déplacement</h3>
             <form id="move-form" class="char-form">
               <select id="move-location"></select>
@@ -181,10 +194,15 @@
           </form>
           </div>
         </div>
+        <div class="detail-section detail-history">
+          <h3>Son histoire</h3>
+          <ul id="detail-history" class="relations-list"></ul>
+        </div>
         <div class="detail-actions">
           <button type="button" id="detail-persona" class="secondary">C'est mon personnage</button>
           <button type="button" id="detail-edit" class="secondary">Modifier</button>
           <button type="button" id="detail-adapt" class="secondary">✨ Compléter avec l'IA</button>
+          <button type="button" id="detail-mutate" class="secondary">🔧 Demander une mutation</button>
           <button type="button" id="detail-delete" class="secondary">Supprimer</button>
         </div>
         <form id="detail-adapt-form" class="char-form hidden">
@@ -222,6 +240,6 @@
       <p id="move-scene-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=32"></script>
+  <script src="/app.js?v=33"></script>
 </body>
 </html>
