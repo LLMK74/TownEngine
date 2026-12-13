@@ -10,6 +10,13 @@ MUTATOR_VERSION = 1
 
 DAYS_RE = re.compile(r"^([1-7])(,[1-7])*$")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def resolve_location_id(locations: dict[str, int], name: str) -> int | None:
+    key = str(name or "").strip().lower()
+    if key in locations:
+        return locations[key]
+    return locations.get(re.split(r"\s*\(", key)[0].strip())
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 MUTATION_KINDS = (
@@ -254,7 +261,7 @@ def apply_mutation(
             return False, "dates attendues au format YYYY-MM-DD"
         if date_end < date_start:
             return False, "date_end avant date_start"
-        location_id = locations.get(str(entry.get("location") or "").lower())
+        location_id = resolve_location_id(locations, entry.get("location"))
         activity = str(entry.get("activity") or "").strip()
         reason = str(entry.get("reason") or "").strip()
         conn.execute(
@@ -282,7 +289,7 @@ def apply_mutation(
             return False, "horaires attendus au format HH:MM"
         if end_time <= start_time:
             return False, "fin avant début"
-        location_id = locations.get(str(entry.get("location") or "").lower())
+        location_id = resolve_location_id(locations, entry.get("location"))
         if location_id is None:
             return False, "lieu inexistant (location_create requis avant)"
         activity = str(entry.get("activity") or "").strip()
@@ -326,7 +333,7 @@ def apply_mutation(
 
     if kind == "location_move":
         cid = characters.get(str(entry.get("character") or "").lower())
-        location_id = locations.get(str(entry.get("location") or "").lower())
+        location_id = resolve_location_id(locations, entry.get("location"))
         if cid is None:
             return False, "personnage inconnu"
         if location_id is None:

@@ -342,17 +342,21 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     async def generate_character(payload: CharacterGenIn):
         now = clock.now().isoformat(timespec="minutes")
 
-        async def call_llm(messages: list[dict]) -> str:
+        async def call_llm(messages: list[dict], max_tokens: int = 1024) -> str:
             collected: list[str] = []
             try:
-                async for delta in app.state.llm.stream_chat(messages):
+                async for delta in app.state.llm.stream_chat(messages, max_tokens=max_tokens):
                     collected.append(delta)
             except LLMError as exc:
                 raise HTTPException(502, f"LLM injoignable : {exc}")
             return "".join(collected)
 
-        notes = parse_notes(await call_llm(build_research_messages(conn, payload.instruction, now)))
-        proposal = parse_design(await call_llm(build_designer_messages(conn, payload.instruction, notes)))
+        notes = parse_notes(
+            await call_llm(build_research_messages(conn, payload.instruction, now), max_tokens=3072)
+        )
+        proposal = parse_design(
+            await call_llm(build_designer_messages(conn, payload.instruction, notes), max_tokens=3072)
+        )
         if proposal is None:
             raise HTTPException(502, "Réponse du LLM illisible")
         created, error = apply_design(conn, proposal, now, config.llm_model)
@@ -369,18 +373,22 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(404, "Personnage inconnu")
         now = clock.now().isoformat(timespec="minutes")
 
-        async def call_llm(messages: list[dict]) -> str:
+        async def call_llm(messages: list[dict], max_tokens: int = 1024) -> str:
             collected: list[str] = []
             try:
-                async for delta in app.state.llm.stream_chat(messages):
+                async for delta in app.state.llm.stream_chat(messages, max_tokens=max_tokens):
                     collected.append(delta)
             except LLMError as exc:
                 raise HTTPException(502, f"LLM injoignable : {exc}")
             return "".join(collected)
 
-        notes = parse_notes(await call_llm(build_research_messages(conn, payload.instruction, now)))
+        notes = parse_notes(
+            await call_llm(build_research_messages(conn, payload.instruction, now), max_tokens=3072)
+        )
         proposal = parse_design(
-            await call_llm(build_adapter_messages(conn, character, payload.instruction, notes))
+            await call_llm(
+                build_adapter_messages(conn, character, payload.instruction, notes), max_tokens=3072
+            )
         )
         if proposal is None:
             raise HTTPException(502, "Réponse du LLM illisible")

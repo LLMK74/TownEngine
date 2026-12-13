@@ -615,15 +615,16 @@ $("override-form").addEventListener("submit", async (event) => {
 $("char-gen-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const traits = $("char-gen-traits").value.trim();
+  const status = $("chargen-status");
   if (!traits) {
-    $("session-status").textContent = "Décris d'abord les gros traits du personnage.";
+    status.textContent = "Décris d'abord les gros traits du personnage.";
     $("char-gen-traits").focus();
     return;
   }
   const genBtn = $("char-gen-form").querySelector("button");
   genBtn.disabled = true;
   genBtn.textContent = "Création…";
-  $("session-status").textContent = "Création en cours : deux appels au LLM (recherche du monde, puis fiche). Ça peut prendre une minute…";
+  status.textContent = "Création en cours : deux appels au LLM (recherche du monde, puis fiche). Ça peut prendre une minute…";
   try {
     const res = await fetch("/api/characters/generate", {
       method: "POST",
@@ -632,7 +633,7 @@ $("char-gen-form").addEventListener("submit", async (event) => {
     });
     const data = await res.json();
     if (!res.ok) {
-      $("session-status").textContent = `⚠️ Création : ${data.detail || res.statusText}`;
+      status.textContent = `⚠️ Création : ${data.detail || res.statusText}`;
       return;
     }
     $("char-gen-traits").value = "";
@@ -640,11 +641,11 @@ $("char-gen-form").addEventListener("submit", async (event) => {
     if (data.home) parts.push(`domicile : ${data.home}`);
     if (data.details?.length) parts.push(data.details.join(" ; "));
     if (data.rejected?.length) parts.push(`rejetée(s) : ${data.rejected.join(" ; ")}`);
-    $("session-status").textContent = parts.join(" | ");
+    status.textContent = parts.join(" | ");
     await refresh();
     selectCharacter(data.id, data.name);
   } catch (err) {
-    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+    status.textContent = `⚠️ Erreur réseau : ${err}`;
   } finally {
     genBtn.disabled = false;
     genBtn.textContent = "Compléter avec l'IA";

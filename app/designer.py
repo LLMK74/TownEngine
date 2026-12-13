@@ -2,7 +2,7 @@ import json
 import re
 import sqlite3
 
-from .mutator import apply_mutation, record_rejected
+from .mutator import apply_mutation, record_rejected, resolve_location_id
 
 DESIGNER_VERSION = 1
 
@@ -20,6 +20,8 @@ avec le JSON strict :
 "schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
 "relations": [{"character": "Nom existant", "status": "collègue, ami, voisin…", "note": "texte court"}]}
 Règles :
+- Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
+  pour tenir dans la place de génération disponible.
 - Jours : 1=lundi … 7=dimanche. Horaires réalistes et cohérents avec les grands traits.
 - Le domicile : si un lieu existant convient, utilise exactement son nom ; sinon crée-le
   avec un parent parmi les lieux existants (un quartier par exemple).
@@ -37,26 +39,61 @@ Règles :
 DESIGN_JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
 
 
-def parse_design(text: str) -> dict | None:
+def _repair_json(text: str) -> str:
+    start = text.find("{")
+    if start < 0:
+        return ""
+    snippet = text[start:]
+    stack: list[str] = []
+    in_string = False
+    escaped = False
+    for char in snippet:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append(char)
+        elif char in "}]" and stack:
+            stack.pop()
+    if in_string:
+        snippet += '"'
+    for opener in reversed(stack):
+        snippet += "}" if opener == "{" else "]"
+    return snippet
+
+
+def _parse_json_candidates(text: str) -> dict | None:
     match = DESIGN_JSON_RE.search(text)
-    if not match:
-        return None
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, dict) else None
+    candidates = []
+    if match:
+        candidates.append(match.group(0))
+    repaired = _repair_json(match.group(0) if match else text)
+    if repaired:
+        candidates.append(repaired)
+    for candidate in candidates:
+        try:
+            data = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
+def parse_design(text: str) -> dict | None:
+    return _parse_json_candidates(text)
 
 
 def parse_notes(text: str) -> str:
-    match = DESIGN_JSON_RE.search(text)
-    if not match:
-        return ""
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return ""
-    if isinstance(data, dict) and isinstance(data.get("notes"), str):
+    data = _parse_json_candidates(text)
+    if data and isinstance(data.get("notes"), str):
         return data["notes"].strip()
     return ""
 
@@ -160,7 +197,7 @@ def apply_design(
     }
     home = proposal.get("home") if isinstance(proposal.get("home"), dict) else {}
     home_name = str(home.get("name") or "").strip()
-    home_id = locations.get(home_name.lower())
+    home_id = resolve_location_id(locations, home_name) if home_name else None
     if home_name and home_id is None:
         ok, info = apply_mutation(
             conn,
@@ -259,6 +296,8 @@ et réponds UNIQUEMENT avec le JSON strict :
 "schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
 "relations": [{"character": "Nom existant", "status": "un ou deux mots", "note": "texte court"}]}
 Règles :
+- Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
+  pour tenir dans la place de génération disponible.
 - Reprends tout ce qui reste valide : l'emploi du temps renvoyé est la liste COMPLÈTE après
   adaptation (règles conservées + modifiées + nouvelles). Ne supprime une règle que si la
   consigne le demande.
@@ -338,7 +377,7 @@ def apply_adaptation(
     home = proposal.get("home") if isinstance(proposal.get("home"), dict) else {}
     home_name = str(home.get("name") or "").strip()
     if home_name:
-        home_id = locations.get(home_name.lower())
+        home_id = resolve_location_id(locations, home_name)
         if home_id is None:
             ok, info = apply_mutation(
                 conn,
