@@ -239,30 +239,49 @@ textarea, input, select, button {
   display: none;
 }
 
-#move-scene-form {
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .55);
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border, #333);
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
 }
 
-#move-scene-form.hidden {
+.modal.hidden {
   display: none;
 }
 
-#move-scene-form select,
-#move-scene-form input {
-  width: 100%;
+.modal-box {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  width: min(480px, 92vw);
+  max-height: 85vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
+.modal-box h3 { margin: 0; }
+.modal-box select,
+.modal-box input { width: 100%; }
+
 #move-scene-characters {
-  max-height: 160px;
+  max-height: 240px;
   overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+#move-scene-characters .character-item {
+  padding: .35rem .4rem;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
 }
 
 .character-item .member-remove {
