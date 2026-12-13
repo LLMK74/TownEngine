@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=28">
+  <link rel="stylesheet" href="/style.css?v=29">
 </head>
 <body>
   <main class="layout">
@@ -145,6 +145,13 @@
             <p id="detail-personality" class="detail-text"></p>
             <h3>Relations</h3>
             <ul id="detail-relations" class="relations-list"></ul>
+            <h3>Déplacement</h3>
+            <form id="move-form" class="char-form">
+              <select id="move-location"></select>
+              <input id="move-reason" placeholder="Raison (ex : kidnappée, part au travail…)">
+              <button type="submit">Déplacer</button>
+              <p id="move-status" class="muted"></p>
+            </form>
           </div>
           <div id="schedule-editor" class="schedule-editor">
           <h3 id="schedule-title">Emploi du temps</h3>
@@ -199,6 +206,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=28"></script>
+  <script src="/app.js?v=29"></script>
 </body>
 </html>

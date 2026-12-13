@@ -70,6 +70,11 @@ class CharacterUpdate(BaseModel):
     is_user: bool | None = None
 
 
+class CharacterMoveIn(BaseModel):
+    location_id: int
+    reason: str = ""
+
+
 class SessionIn(BaseModel):
     character_id: int | None = None
     character_ids: list[int] = Field(default_factory=list)
@@ -308,6 +313,46 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
         conn.commit()
         return {"ok": True}
+
+    @app.post("/api/characters/{character_id}/move")
+    async def move_character(character_id: int, payload: CharacterMoveIn):
+        character = get_character(conn, character_id)
+        if character is None:
+            raise HTTPException(404, "Personnage inconnu")
+        check_location(payload.location_id)
+        if character["current_location_id"] == payload.location_id:
+            raise HTTPException(400, "Le personnage est déjà à cet endroit")
+        location = conn.execute(
+            "SELECT name FROM locations WHERE id = ?", (payload.location_id,)
+        ).fetchone()
+        now = clock.now().isoformat(timespec="minutes")
+        characters = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM characters").fetchall()
+        }
+        locations = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM locations").fetchall()
+        }
+        ok, info = apply_mutation(
+            conn,
+            {
+                "kind": "location_move",
+                "character": character["name"],
+                "location": location["name"],
+                "note": payload.reason,
+            },
+            characters,
+            locations,
+            now,
+            None,
+            None,
+            config.llm_model,
+        )
+        if not ok:
+            raise HTTPException(400, info)
+        conn.commit()
+        return {"ok": True, "summary": info}
 
     @app.delete("/api/characters/{character_id}")
     async def delete_character(character_id: int):

@@ -323,6 +323,17 @@ async function loadCharacterDetail() {
     editHome.appendChild(opt);
   }
   editHome.value = c.home_location_id ?? "";
+  const moveLocation = $("move-location");
+  moveLocation.innerHTML = "";
+  for (const l of locations) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.name;
+    moveLocation.appendChild(opt);
+  }
+  moveLocation.value = c.current_location_id ?? "";
+  $("move-reason").value = "";
+  $("move-status").textContent = "";
   const relRes = await fetch(`/api/characters/${selectedCharacterId}/relations`);
   const relations = relRes.ok ? await relRes.json() : [];
   const relList = $("detail-relations");
@@ -438,6 +449,37 @@ $("detail-adapt-form").addEventListener("submit", async (event) => {
 
 $("detail-edit").addEventListener("click", () => {
   $("detail-edit-form").classList.toggle("hidden");
+});
+
+$("move-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedCharacterId) return;
+  const locationId = Number($("move-location").value);
+  if (!locationId) {
+    $("move-status").textContent = "Choisis un lieu d'abord.";
+    return;
+  }
+  try {
+    const res = await fetch(`/api/characters/${selectedCharacterId}/move`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location_id: locationId,
+        reason: $("move-reason").value.trim(),
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json();
+      $("move-status").textContent = `⚠️ ${data.detail || res.statusText}`;
+      return;
+    }
+    const data = await res.json();
+    $("move-status").textContent = data.summary || "Personnage déplacé.";
+    await refresh();
+    loadCharacterDetail();
+  } catch (err) {
+    $("move-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
 });
 
 $("detail-edit-cancel").addEventListener("click", () => {
