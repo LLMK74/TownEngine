@@ -126,7 +126,7 @@ def build_system_prompt(
             + "\n".join(f"- {row['name']} : {row['status']}" for row in relations)
             + "\n"
         )
-    routine = schedule_summary(conn, character["id"])
+    routine = schedule_summary(conn, character["id"], world_time)
     if routine:
         sections.append(f"{routine}\n")
     situation = (
