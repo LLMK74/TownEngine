@@ -107,6 +107,12 @@ def build_triage_messages(
             f"{locations.get(meeting['location_id'], 'lieu inconnu')} "
             f"de {meeting['start'].strftime('%H:%M')} à {meeting['end'].strftime('%H:%M')}"
         )
+    involved = {cid for meeting in meetings for cid in meeting["characters"]}
+    relations = pairwise_relations(conn, involved)
+    if relations:
+        lines.append("")
+        lines.append("Relations connues entre eux :")
+        lines.extend(relations)
     events = recent_events(conn, t0, t1)
     if events:
         lines.append("")
@@ -142,7 +148,15 @@ def character_context(conn: sqlite3.Connection, character_ids: set[int]) -> list
     }
     lines: list[str] = []
     for character_id in sorted(character_ids):
+        row = conn.execute(
+            "SELECT description FROM characters WHERE id = ?", (character_id,)
+        ).fetchone()
         parts = [names.get(character_id, f"#{character_id}")]
+        description = (row["description"] or "").strip() if row else ""
+        if description:
+            if len(description) > 160:
+                description = description[:160].rstrip() + "…"
+            parts.append(description)
         traits = conn.execute(
             "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
             "ORDER BY id",
@@ -152,6 +166,28 @@ def character_context(conn: sqlite3.Connection, character_ids: set[int]) -> list
             parts.append("traits : " + ", ".join(row["trait"] for row in traits))
         lines.append("- " + " — ".join(parts))
     return lines
+
+
+def pairwise_relations(conn: sqlite3.Connection, character_ids: set[int]) -> list[str]:
+    names = {
+        row["id"]: row["name"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    ids = sorted(character_ids)
+    if len(ids) < 2:
+        return []
+    placeholders = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"SELECT character_a, character_b, status FROM relations "
+        f"WHERE end_time IS NULL AND character_a IN ({placeholders}) "
+        f"AND character_b IN ({placeholders})",
+        ids + ids,
+    ).fetchall()
+    return [
+        f"- {names.get(row['character_a'], row['character_a'])} — "
+        f"{names.get(row['character_b'], row['character_b'])} : {row['status']}"
+        for row in rows
+    ]
 
 
 GLOBAL_SYSTEM = """Tu es le narrateur d'un monde de roleplay. On te donne la période simulée,
@@ -241,6 +277,11 @@ def build_global_messages(
             lines.append("")
             lines.append("Contexte des personnages impliqués :")
             lines.extend(context)
+        relations = pairwise_relations(conn, involved)
+        if relations:
+            lines.append("")
+            lines.append("Relations connues entre eux :")
+            lines.extend(relations)
     events = recent_events(conn, t0, t1)
     if events:
         lines.append("")
