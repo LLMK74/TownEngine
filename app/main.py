@@ -394,6 +394,20 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         conn.commit()
         return {"id": cursor.lastrowid, "ok": True}
 
+    @app.put("/api/traits/{trait_id}")
+    async def update_trait(trait_id: int, payload: TraitIn):
+        row = conn.execute(
+            "SELECT * FROM character_traits WHERE id = ?", (trait_id,)
+        ).fetchone()
+        if row is None or row["end_time"] is not None:
+            raise HTTPException(404, "Note inconnue")
+        conn.execute(
+            "UPDATE character_traits SET trait = ?, kind = ? WHERE id = ?",
+            (payload.trait.strip(), payload.kind.strip() or "state", trait_id),
+        )
+        conn.commit()
+        return {"ok": True}
+
     @app.delete("/api/traits/{trait_id}")
     async def delete_trait(trait_id: int):
         row = conn.execute(

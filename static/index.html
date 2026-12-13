@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=33">
+  <link rel="stylesheet" href="/style.css?v=35">
 </head>
 <body>
   <main class="layout">
@@ -157,7 +157,9 @@
                 </select>
                 <input id="note-text" placeholder="Note (ex : croit que Mira a été enlevée)">
               </div>
-              <button type="submit">Ajouter la note</button>
+              <p id="note-edit-note" class="muted hidden"></p>
+              <button type="submit" id="note-submit">Ajouter la note</button>
+              <button type="button" id="note-edit-cancel" class="secondary hidden">Annuler la modification</button>
             </form>
             <h3>Déplacement</h3>
             <form id="move-form" class="char-form">
@@ -196,6 +198,7 @@
         </div>
         <div class="detail-section detail-history">
           <h3>Son histoire</h3>
+          <label class="history-filter"><input type="checkbox" id="history-show-moves" checked> Masquer les trajets</label>
           <ul id="detail-history" class="relations-list"></ul>
         </div>
         <div class="detail-actions">
@@ -240,6 +243,17 @@
       <p id="move-scene-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=33"></script>
+  <div id="mutate-modal" class="modal hidden">
+    <div class="modal-box">
+      <h3>Demander une mutation au LLM</h3>
+      <textarea id="mutate-instruction" rows="5" placeholder="Ex : Mira est retrouvée saine et sauve, sa schedule reprend normalement dès demain"></textarea>
+      <div class="session-row">
+        <button type="button" id="mutate-confirm">Appliquer</button>
+        <button type="button" id="mutate-cancel" class="secondary">Annuler</button>
+      </div>
+      <p id="mutate-status" class="muted"></p>
+    </div>
+  </div>
+  <script src="/app.js?v=35"></script>
 </body>
 </html>

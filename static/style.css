@@ -533,3 +533,29 @@ textarea, input, select, button {
 .detail-history .relations-list li {
   margin-bottom: .3rem;
 }
+
+.history-filter {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  font-size: .78rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.modal-box textarea {
+  width: 100%;
+  resize: vertical;
+  margin-bottom: .5rem;
+}
+
+.note-actions {
+  display: flex;
+  gap: .3rem;
+  flex-shrink: 0;
+}
+
+.note-actions button {
+  color: var(--muted);
+  font-size: .75rem;
+}

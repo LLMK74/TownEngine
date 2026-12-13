@@ -405,29 +405,72 @@ async function loadNotes() {
       const text = document.createElement("span");
       text.textContent = note.trait;
       text.title = formatTime(note.start_time);
+      const actions = document.createElement("span");
+      actions.className = "note-actions";
+      const edit = document.createElement("button");
+      edit.textContent = "✎";
+      edit.title = "Modifier la note";
+      edit.addEventListener("click", () => startNoteEdit(note));
       const del = document.createElement("button");
       del.textContent = "✕";
       del.title = "Retirer la note";
       del.addEventListener("click", async () => {
         await fetch(`/api/traits/${note.id}`, { method: "DELETE" });
+        if (editingNoteId === note.id) resetNoteEdit();
         loadNotes();
       });
-      row.append(text, del);
+      actions.append(edit, del);
+      row.append(text, actions);
       container.appendChild(row);
     }
   }
 }
+
+let editingNoteId = null;
+
+function startNoteEdit(note) {
+  editingNoteId = note.id;
+  $("note-kind").value = note.kind || "state";
+  $("note-text").value = note.trait;
+  $("note-edit-note").textContent = `Modification de la note #${note.id}`;
+  $("note-edit-note").classList.remove("hidden");
+  $("note-edit-cancel").classList.remove("hidden");
+  $("note-submit").textContent = "Enregistrer";
+  $("note-text").focus();
+}
+
+function resetNoteEdit() {
+  editingNoteId = null;
+  $("note-edit-note").classList.add("hidden");
+  $("note-edit-cancel").classList.add("hidden");
+  $("note-submit").textContent = "Ajouter la note";
+}
+
+$("note-edit-cancel").addEventListener("click", () => {
+  resetNoteEdit();
+  $("note-text").value = "";
+});
 
 $("note-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedCharacterId) return;
   const text = $("note-text").value.trim();
   if (!text) return;
-  await fetch(`/api/characters/${selectedCharacterId}/traits`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ trait: text, kind: $("note-kind").value }),
-  });
+  const body = JSON.stringify({ trait: text, kind: $("note-kind").value });
+  if (editingNoteId) {
+    await fetch(`/api/traits/${editingNoteId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    resetNoteEdit();
+  } else {
+    await fetch(`/api/characters/${selectedCharacterId}/traits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  }
   $("note-text").value = "";
   loadNotes();
 });
@@ -446,7 +489,8 @@ async function loadHistory() {
     return;
   }
   const tags = { move: "🚶", interaction: "💬", mutation: "🔧" };
-  for (const entry of entries.slice(0, 40)) {
+  const showMoves = $("history-show-moves").checked;
+  for (const entry of entries.filter((e) => showMoves || e.type !== "move").slice(0, 40)) {
     const li = document.createElement("li");
     const period = entry.time_end
       ? `${formatTime(entry.timestamp_world)} → ${formatTime(entry.time_end)}`
@@ -625,6 +669,8 @@ $("detail-delete").addEventListener("click", async () => {
   showChat();
   await refresh();
 });
+
+$("history-show-moves").addEventListener("change", loadHistory);
 
 function renderLocationTree() {
   const container = $("location-tree");
@@ -960,9 +1006,30 @@ async function loadEvents() {
 }
 
 async function askMutation(prefill = "") {
-  const instruction = prompt("Quelle modification du monde ?", prefill);
-  if (!instruction) return;
-  $("session-status").textContent = "Mutation en cours…";
+  $("mutate-instruction").value = prefill || "";
+  $("mutate-status").textContent = "";
+  $("mutate-modal").classList.remove("hidden");
+  $("mutate-instruction").focus();
+}
+
+$("mutate-cancel").addEventListener("click", () => {
+  $("mutate-modal").classList.add("hidden");
+});
+
+$("mutate-modal").addEventListener("click", (event) => {
+  if (event.target === $("mutate-modal")) {
+    $("mutate-modal").classList.add("hidden");
+  }
+});
+
+$("mutate-confirm").addEventListener("click", async () => {
+  const instruction = $("mutate-instruction").value.trim();
+  if (!instruction) {
+    $("mutate-status").textContent = "Décris la modification souhaitée.";
+    return;
+  }
+  $("mutate-confirm").disabled = true;
+  $("mutate-status").textContent = "Mutation en cours…";
   try {
     const res = await fetch("/api/mutate", {
       method: "POST",
@@ -971,7 +1038,7 @@ async function askMutation(prefill = "") {
     });
     const data = await res.json();
     if (!res.ok) {
-      $("session-status").textContent = `⚠️ Mutation : ${data.detail || res.statusText}`;
+      $("mutate-status").textContent = `⚠️ Mutation : ${data.detail || res.statusText}`;
       return;
     }
     const parts = [];
@@ -980,11 +1047,18 @@ async function askMutation(prefill = "") {
     $("session-status").textContent = parts.length
       ? `Mutation — ${parts.join(" | ")} |`
       : "Mutation : rien à appliquer.";
+    $("mutate-modal").classList.add("hidden");
     await refresh();
+    if (selectedCharacterId) {
+      loadCharacterDetail();
+      loadSchedules();
+    }
   } catch (err) {
-    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+    $("mutate-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  } finally {
+    $("mutate-confirm").disabled = false;
   }
-}
+});
 
 $("mutate-btn").addEventListener("click", () => askMutation());
 
