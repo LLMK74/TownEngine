@@ -812,7 +812,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             global_messages = build_global_messages(conn, moves, meetings, t0, t1)
             yield sse({"type": "status", "text": "Simulation du monde en cours…"})
             try:
-                async for delta in app.state.llm.stream_chat(global_messages):
+                async for delta in app.state.llm.stream_chat(global_messages, max_tokens=3072):
                     collected.append(delta)
             except Exception as exc:
                 note = f"{exc}" if isinstance(exc, LLMError) else "erreur inattendue du LLM"

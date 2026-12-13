@@ -1,11 +1,12 @@
 import json
+import sqlite3
 from datetime import datetime as dt
 
 from fastapi.testclient import TestClient
 
 from app.config import Config
 from app.main import create_app
-from app.skip import find_copresence, parse_global_reply
+from app.skip import fallback_summary, find_copresence, parse_global_reply
 
 
 GLOBAL_REPLY = json.dumps(
@@ -91,6 +92,15 @@ def test_parse_global_reply_tolerates_garbage():
     assert len(entries) == 1
 
 
+def test_parse_global_reply_repairs_truncated_json():
+    cut = GLOBAL_REPLY.index("Mira a aidé Victor") + 12
+    truncated = "```json\n" + GLOBAL_REPLY[:cut]
+    resume, entries = parse_global_reply(truncated)
+    assert resume.startswith("Le quartier a vécu")
+    assert len(entries) == 1
+    assert entries[0]["characters"] == ["Mira", "Victor"]
+
+
 def test_global_skip_full_flow(tmp_path):
     client = make_client(tmp_path)
     bar = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
@@ -135,10 +145,36 @@ def test_global_skip_without_session_and_llm_garbage(tmp_path):
             yield "Je ne sais pas produire du JSON."
 
     client = make_client(tmp_path, llm=GarbageLLM())
-    client.post("/api/characters", json={"name": "Mira"})
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
+    client.post(
+        f"/api/characters/{mira}/schedules",
+        json={"days": "1,2,3,4,5,6,7", "start_time": "08:00", "end_time": "18:00", "location_id": bar},
+    )
     with client.stream("POST", "/api/skip/global", json={"minutes": 60}) as response:
         events = parse_sse("".join(response.iter_text()))
     done = events[-1]
     assert done["type"] == "done"
     assert "Saut global de 1 h 00" in done["message"]["content"]
+    assert "Mira : Bar Le Zinc (08:00–09:00)" in done["message"]["content"]
     assert client.post("/api/skip/global", json={"minutes": 60, "session_id": 999}).status_code == 404
+
+
+def test_fallback_summary_merges_same_location_segments():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("CREATE TABLE locations (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("INSERT INTO characters VALUES (7, 'Mira')")
+    conn.execute("INSERT INTO locations VALUES (3, 'Bar Le Zinc')")
+    conn.execute("INSERT INTO locations VALUES (4, 'Bibliothèque')")
+
+    moves = {
+        7: [
+            [dt(2087, 3, 19, 8, 0), dt(2087, 3, 19, 10, 0), 3, "sert", "schedule"],
+            [dt(2087, 3, 19, 10, 0), dt(2087, 3, 19, 12, 0), 3, None, "schedule"],
+            [dt(2087, 3, 19, 12, 0), dt(2087, 3, 19, 14, 0), 4, None, "schedule"],
+        ]
+    }
+    summary = fallback_summary(conn, moves)
+    assert summary == "Mira : Bar Le Zinc (08:00–12:00), Bibliothèque (12:00–14:00)"

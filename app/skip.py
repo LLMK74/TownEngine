@@ -1,9 +1,7 @@
-from datetime import datetime
-import json
-import re
 import sqlite3
 from datetime import datetime, timedelta
 
+from .designer import _parse_json_candidates
 from .schedule import describe_plan, iso_minutes
 
 SKIP_SYSTEM = (
@@ -48,10 +46,29 @@ def build_skip_messages(conn, moves: dict[int, list[list]], t0: datetime, t1: da
 
 
 def fallback_summary(conn, moves: dict[int, list[list]]) -> str:
+    names = {
+        row["id"]: row["name"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
     parts: list[str] = []
     for character_id, plan in moves.items():
-        parts.extend(describe_plan(conn, "", plan))
-    return ". ".join(part.split(" : ", 1)[-1] for part in parts) if parts else "Rien de notable."
+        stops: list[list] = []
+        for start, end, location, _activity, _kind in plan:
+            if location is None:
+                where = "reste où il était"
+            else:
+                row = conn.execute("SELECT name FROM locations WHERE id = ?", (location,)).fetchone()
+                where = row["name"] if row else "lieu inconnu"
+            if stops and stops[-1][0] == where:
+                stops[-1][2] = end
+            else:
+                stops.append([where, start, end])
+        if not stops:
+            continue
+        label = names.get(character_id, f"#{character_id}")
+        slots = ", ".join(f"{w} ({s.strftime('%H:%M')}–{e.strftime('%H:%M')})" for w, s, e in stops)
+        parts.append(f"{label} : {slots}")
+    return ". ".join(parts) if parts else "Rien de notable."
 
 
 GLOBAL_SYSTEM = """Tu es le narrateur d'un monde de roleplay. On te donne la période simulée,
@@ -61,6 +78,8 @@ même moment). Réponds en JSON strict :
  "interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu", "summary": "ce qui s'est dit ou s'est passé", "importance": 1}]}
 Règles : une interaction par co-présence notable, résumé factuel et plausible (discussions,
 conversations d'usage, ambiance), importance 1 anodin à 3 majeur. N'invente pas de déplacement.
+Sois concis : "resume" en 3 à 5 phrases, chaque "summary" en une à deux phrases. Si les
+co-présences sont nombreuses, ne garde que les 12 plus notables (priorité aux importance 2-3).
 Réponds UNIQUEMENT avec le JSON."""
 
 
@@ -140,14 +159,8 @@ def build_global_messages(
 
 
 def parse_global_reply(text: str) -> tuple[str, list[dict]]:
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if not match:
-        return "", []
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return "", []
-    if not isinstance(data, dict):
+    data = _parse_json_candidates(text)
+    if data is None:
         return "", []
     resume = str(data.get("resume") or "").strip()
     entries = [entry for entry in data.get("interactions", []) if isinstance(entry, dict)]
