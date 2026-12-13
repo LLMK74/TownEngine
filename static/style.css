@@ -270,6 +270,13 @@ textarea, input, select, button {
   flex: 1;
 }
 
+.relations-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: .85rem;
+}
+
 .char-detail h3 {
   font-size: .85rem;
   margin: 1rem 0 .4rem;

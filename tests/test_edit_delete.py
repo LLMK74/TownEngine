@@ -149,3 +149,52 @@ def test_delete_referenced_location_blocked(tmp_path):
     response = client.delete(f"/api/locations/{bar}")
     assert response.status_code == 400
     assert "emplois du temps" in response.json()["detail"]
+
+
+def test_put_schedule_updates_rule(tmp_path):
+    client = make_client(tmp_path)
+    character_id = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    bar = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
+    rule_id = client.post(
+        f"/api/characters/{character_id}/schedules",
+        json={"days": "1,2,3,4,5", "start_time": "09:00", "end_time": "17:00", "activity": "travail"},
+    ).json()["id"]
+    response = client.put(
+        f"/api/schedules/{rule_id}",
+        json={"days": "5", "start_time": "18:00", "end_time": "22:00", "location_id": bar, "activity": "apéro"},
+    )
+    assert response.status_code == 200
+    data = client.get(f"/api/characters/{character_id}/schedules").json()
+    assert len(data["schedules"]) == 1
+    rule = data["schedules"][0]
+    assert rule["days"] == "5"
+    assert rule["location_id"] == bar
+    assert rule["activity"] == "apéro"
+
+
+def test_put_unknown_schedule_rejected(tmp_path):
+    client = make_client(tmp_path)
+    response = client.put(
+        "/api/schedules/999",
+        json={"days": "1", "start_time": "09:00", "end_time": "17:00"},
+    )
+    assert response.status_code == 404
+
+
+def test_character_relations_endpoint(tmp_path):
+    client = make_client(tmp_path)
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    tom = client.post("/api/characters", json={"name": "Tom"}).json()["id"]
+    conn = client.app.state.conn
+    conn.execute(
+        "INSERT INTO relations (character_a, character_b, status, note, start_time) VALUES (?, ?, ?, ?, ?)",
+        (mira, tom, "collègues", "même tour", "2087-03-15T08:00"),
+    )
+    conn.commit()
+    relations = client.get(f"/api/characters/{mira}/relations").json()
+    assert len(relations) == 1
+    assert relations[0]["name"] == "Tom"
+    assert relations[0]["status"] == "collègues"
+    assert relations[0]["character_id"] == tom
+    unknown = client.get("/api/characters/999/relations")
+    assert unknown.status_code == 404

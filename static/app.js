@@ -323,6 +323,29 @@ async function loadCharacterDetail() {
     editHome.appendChild(opt);
   }
   editHome.value = c.home_location_id ?? "";
+  const relRes = await fetch(`/api/characters/${selectedCharacterId}/relations`);
+  const relations = relRes.ok ? await relRes.json() : [];
+  const relList = $("detail-relations");
+  relList.innerHTML = "";
+  if (relations.length === 0) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "Aucune relation";
+    relList.appendChild(li);
+  }
+  for (const rel of relations) {
+    const li = document.createElement("li");
+    li.className = "character-item";
+    const name = document.createElement("span");
+    name.textContent = rel.name;
+    const status = document.createElement("span");
+    status.className = "loc";
+    status.textContent = rel.status || "";
+    status.title = rel.note || "";
+    li.append(name, status);
+    li.addEventListener("click", () => selectCharacter(rel.character_id, rel.name));
+    relList.appendChild(li);
+  }
 }
 
 async function loadLocations() {
@@ -529,13 +552,18 @@ async function loadSchedules() {
     const li = document.createElement("li");
     const loc = locations.find((l) => l.id === rule.location_id);
     li.textContent = `${formatDays(rule.days)} ${rule.start_time}–${rule.end_time} : ${loc ? loc.name : "—"}${rule.activity ? ` (${rule.activity})` : ""}`;
+    const edit = document.createElement("button");
+    edit.textContent = "✎";
+    edit.title = "Modifier la règle";
+    edit.addEventListener("click", () => startScheduleEdit(rule));
     const del = document.createElement("button");
     del.textContent = "✕";
     del.addEventListener("click", async () => {
       await fetch(`/api/schedules/${rule.id}`, { method: "DELETE" });
+      if (editingScheduleId === rule.id) resetScheduleEdit();
       loadSchedules();
     });
-    li.appendChild(del);
+    li.append(edit, del);
     list.appendChild(li);
   }
   for (const ov of data.overrides) {
@@ -575,22 +603,64 @@ DAY_LABELS.forEach((label, index) => {
   daysRow.appendChild(check);
 });
 
+let editingScheduleId = null;
+
+function startScheduleEdit(rule) {
+  editingScheduleId = rule.id;
+  daysRow.querySelectorAll("input").forEach((input) => {
+    input.checked = rule.days.split(",").includes(input.value);
+  });
+  $("sched-start").value = rule.start_time;
+  $("sched-end").value = rule.end_time;
+  $("sched-location").value = rule.location_id ?? "";
+  $("sched-activity").value = rule.activity || "";
+  $("sched-edit-note").textContent = `Modification de la règle #${rule.id}`;
+  $("sched-edit-note").classList.remove("hidden");
+  $("sched-edit-cancel").classList.remove("hidden");
+  $("sched-submit").textContent = "Enregistrer";
+}
+
+function resetScheduleEdit() {
+  editingScheduleId = null;
+  daysRow.querySelectorAll("input").forEach((input, index) => {
+    input.checked = index < 5;
+  });
+  $("sched-edit-note").classList.add("hidden");
+  $("sched-edit-cancel").classList.add("hidden");
+  $("sched-submit").textContent = "Ajouter la règle";
+}
+
+$("sched-edit-cancel").addEventListener("click", () => {
+  resetScheduleEdit();
+  $("sched-activity").value = "";
+});
+
 $("schedule-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedCharacterId) return;
   const days = [...daysRow.querySelectorAll("input:checked")].map((i) => i.value).join(",");
   if (!days) return;
-  await fetch(`/api/characters/${selectedCharacterId}/schedules`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      days,
-      start_time: $("sched-start").value,
-      end_time: $("sched-end").value,
-      location_id: $("sched-location").value || null,
-      activity: $("sched-activity").value,
-    }),
+  const body = JSON.stringify({
+    days,
+    start_time: $("sched-start").value,
+    end_time: $("sched-end").value,
+    location_id: $("sched-location").value || null,
+    activity: $("sched-activity").value,
   });
+  if (editingScheduleId) {
+    await fetch(`/api/schedules/${editingScheduleId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    resetScheduleEdit();
+  } else {
+    await fetch(`/api/characters/${selectedCharacterId}/schedules`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  }
   $("sched-activity").value = "";
   loadSchedules();
 });

@@ -600,11 +600,36 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         conn.commit()
         return {"id": cursor.lastrowid}
 
+    @app.put("/api/schedules/{schedule_id}")
+    async def update_schedule(schedule_id: int, payload: ScheduleIn):
+        if conn.execute("SELECT 1 FROM schedules WHERE id = ?", (schedule_id,)).fetchone() is None:
+            raise HTTPException(404, "Règle inconnue")
+        check_location(payload.location_id)
+        conn.execute(
+            "UPDATE schedules SET days = ?, start_time = ?, end_time = ?, location_id = ?, activity = ? "
+            "WHERE id = ?",
+            (payload.days, payload.start_time, payload.end_time, payload.location_id, payload.activity, schedule_id),
+        )
+        conn.commit()
+        return {"ok": True}
+
     @app.delete("/api/schedules/{schedule_id}")
     async def delete_schedule(schedule_id: int):
         conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
         conn.commit()
         return {"ok": True}
+
+    @app.get("/api/characters/{character_id}/relations")
+    async def list_relations(character_id: int):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        rows = conn.execute(
+            "SELECT c.id AS character_id, c.name, r.status, r.note FROM relations r "
+            "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "
+            "WHERE (r.character_a = ? OR r.character_b = ?) AND r.end_time IS NULL ORDER BY c.name",
+            (character_id, character_id, character_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     @app.post("/api/characters/{character_id}/overrides")
     async def create_override(character_id: int, payload: OverrideIn):
