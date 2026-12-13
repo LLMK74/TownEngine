@@ -4,7 +4,7 @@ import sqlite3
 
 from .mutator import apply_mutation, record_rejected, resolve_location_id
 
-DESIGNER_VERSION = 1
+DESIGNER_VERSION = 2
 
 RESEARCH_SYSTEM = """Tu es l'assistant d'un monde de roleplay. On te donne les grands traits
 d'un futur personnage et l'état du monde. Repère ce qui est pertinent pour bien l'intégrer :
@@ -19,11 +19,14 @@ avec le JSON strict :
 "home": {"name": "Nom du domicile", "parent": "Lieu parent existant ou absent", "description": "texte court"},
 "schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
 "relations": [{"character": "Nom existant", "status": "collègue, ami, voisin…", "note": "texte court"}],
+"occupations": ["son ou ses occupations : travail, rôle dans le monde…"],
 "beliefs": ["ce qu'il croit, sait ou se représente (vraies ou fausses)"],
 "goals": ["ses buts, projets, intentions"]}
 Règles :
 - Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
   croyance ou but en une phrase, pour tenir dans la place de génération disponible.
+- "occupations" : 0 à 2 éléments, une phrase chacun — son ou ses activités principales
+  (travail, rôle dans le monde, talent qui le définit) ; liste vide si rien n'est logique.
 - "beliefs" et "goals" : 0 à 3 éléments, cohérents avec les grands traits ; liste vide si
   rien de logique.
 - Jours : 1=lundi … 7=dimanche. Horaires réalistes et cohérents avec les grands traits.
@@ -275,7 +278,11 @@ def apply_design(
         else:
             rejected.append(f"relation : {info}")
             record_rejected(conn, mutation, when, info, None, None, model)
-    for kind, key in (("belief", "beliefs"), ("goal", "goals")):
+    for kind, key, label in (
+        ("state", "occupations", "occupation"),
+        ("belief", "beliefs", "croit"),
+        ("goal", "goals", "nouveau but"),
+    ):
         for item in proposal.get(key) or []:
             text = str(item or "").strip()
             if not text:
@@ -284,7 +291,7 @@ def apply_design(
                 "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
                 (character_id, text, kind, when),
             )
-            details.append(f"{name} : {'nouveau but' if kind == 'goal' else 'croit'} « {text} »")
+            details.append(f"{name} : {label} « {text} »")
     return (
         {
             "id": character_id,
@@ -297,7 +304,7 @@ def apply_design(
     )
 
 
-ADAPTER_VERSION = 1
+ADAPTER_VERSION = 2
 
 ADAPTER_SYSTEM = """Tu es l'assistant d'un monde de roleplay. On te donne un personnage EXISTANT
 (état actuel complet) et une consigne d'adaptation de l'utilisateur. Produis l'état mis à jour
@@ -309,13 +316,14 @@ et réponds UNIQUEMENT avec le JSON strict :
 "home": {"name": "Nom du domicile", "parent": "Lieu parent existant ou absent", "description": "texte court"},
 "schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
 "relations": [{"character": "Nom existant", "status": "un ou deux mots", "note": "texte court"}],
+"occupations": ["nouvelle occupation ou rôle désormais porté par le personnage"],
 "beliefs": ["nouvelle croyance ou info désormais portée par le personnage"],
 "goals": ["nouveau but ou projet"]}
 Règles :
 - Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
   pour tenir dans la place de génération disponible.
-- "beliefs" et "goals" : seulement les NOUVEAUX éléments à ajouter (les existants sont
-  conservés) ; listes vides si la consigne n'en introduit pas.
+- "occupations", "beliefs" et "goals" : seulement les NOUVEAUX éléments à ajouter (les
+  existants sont conservés) ; listes vides si la consigne n'en introduit pas.
 - Reprends tout ce qui reste valide : l'emploi du temps renvoyé est la liste COMPLÈTE après
   adaptation (règles conservées + modifiées + nouvelles). Ne supprime une règle que si la
   consigne le demande.
@@ -468,7 +476,11 @@ def apply_adaptation(
         else:
             rejected.append(f"relation : {info}")
             record_rejected(conn, mutation, when, info, None, None, model)
-    for kind, key in (("belief", "beliefs"), ("goal", "goals")):
+    for kind, key, label in (
+        ("state", "occupations", "occupation"),
+        ("belief", "beliefs", "croit"),
+        ("goal", "goals", "nouveau but"),
+    ):
         for item in proposal.get(key) or []:
             text = str(item or "").strip()
             if not text:
@@ -477,7 +489,7 @@ def apply_adaptation(
                 "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
                 (character_id, text, kind, when),
             )
-            details.append(f"{character['name']} : {'nouveau but' if kind == 'goal' else 'croit'} « {text} »")
+            details.append(f"{character['name']} : {label} « {text} »")
     intro = str(proposal.get("intro") or "").strip()
     if intro:
         conn.execute(

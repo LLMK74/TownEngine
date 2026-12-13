@@ -98,11 +98,12 @@ comme le reste, sont éditables dans la fiche (CRUD complet) et sont injectées 
 chat groupées par kind (« État actuel », « Ce que tu sais et crois », « Tes buts »). La création
 assistée peut pré-remplir des beliefs/goals cohérents avec le monde.
 
-### Garde-fou : application réversible, revue optionnelle
+### Garde-fou : application réversible
 Par défaut les mutations validées par le schéma sont appliquées et journalisées (le monde vit).
-Un mode « revue » peut être activé : les mutations restent en attente et l'utilisateur les
-valide depuis l'UI. L'utilisateur reste le maître du monde : il peut toujours éditer ou annuler
-une mutation à la main.
+L'utilisateur reste le maître du monde : il peut toujours éditer ou annuler une mutation à la
+main. Le mode « revue » envisagé au départ (mutations en attente, validation depuis l'UI) est
+écarté : une refonte plus profonde du système de mutations est préférée si le besoin se fait
+sentir.
 
 ### Intégration dans les jalons
 - M2 (librarian) pose l'extraction et la provenance.
@@ -140,8 +141,8 @@ L'utilisateur donne les gros traits ; deux appels LLM :
 2. **Création** : enrichi des notes, il produit le JSON complet — description, personnalité,
    domicile (réutilisé si existant, sinon créé avec parent), schedules (lieux existants
    uniquement, couvrant travail + retour domicile), relations (personnages existants uniquement,
-   status court, détail dans la note), notes belief/goal cohérentes avec le monde et une intro
-   inscrite au journal du monde.
+   status court, détail dans la note), occupations en notes état (travail, rôle dans le monde),
+   notes belief/goal cohérentes avec le monde et une intro inscrite au journal du monde.
 
 Toute l'application passe par `apply_mutation` : mêmes validations, même journal, rejets tracés.
 Si l'appel de recherche échoue, la création continue sans notes.

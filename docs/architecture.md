@@ -150,7 +150,9 @@ s'il en porte un) > règle récurrente > domicile > sur place.
   lors des futures refontes.
 - Sortie LLM non contrainte : grammaire GBNF / `json_schema` de koboldcpp envisagée (voir
   design.md) pour rendre le JSON garanti.
-- Mode « revue » des mutations (validation manuelle avant application) : conçu, non implémenté.
+- Mode « revue » des mutations (validation manuelle avant application) : écarté — les mutations
+  restent journalisées et réversibles ; une refonte plus profonde du système de mutations est
+  envisagée plus tard.
 - Calendrier hebdomadaire : présentation seule, non éditable.
 - Règles du monde : texte unique par monde ; pas de sections structurées.
 - `minutes_per_message` : heuristique de confort, ne rien construire dessus.
