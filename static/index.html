@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=35">
+  <link rel="stylesheet" href="/style.css?v=36">
 </head>
 <body>
   <main class="layout">
@@ -171,6 +171,7 @@
           </div>
           <div id="schedule-editor" class="schedule-editor">
           <h3 id="schedule-title">Emploi du temps</h3>
+          <div id="calendar-view" class="calendar"></div>
           <ul id="schedule-list" class="schedule-list"></ul>
           <form id="schedule-form" class="schedule-form">
             <div class="days-row" id="days-row"></div>
@@ -191,8 +192,14 @@
               <input id="ov-end" type="date" required>
               <select id="ov-location"></select>
             </div>
+            <div class="schedule-fields">
+              <input id="ov-time-start" type="time" title="Heure de début (optionnel, vide = journée entière)">
+              <input id="ov-time-end" type="time" title="Heure de fin (optionnel, vide = journée entière)">
+            </div>
             <input id="ov-reason" placeholder="Motif (ex : enlevé, malade…)">
-            <button type="submit">Ajouter l'exception</button>
+            <p id="ov-edit-note" class="muted hidden"></p>
+            <button type="submit" id="ov-submit">Ajouter l'exception</button>
+            <button type="button" id="ov-edit-cancel" class="secondary hidden">Annuler la modification</button>
           </form>
           </div>
         </div>
@@ -254,6 +261,6 @@
       <p id="mutate-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=35"></script>
+  <script src="/app.js?v=36"></script>
 </body>
 </html>

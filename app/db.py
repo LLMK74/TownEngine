@@ -167,6 +167,10 @@ MIGRATION_COLUMNS = {
         "location_id": "INTEGER REFERENCES locations(id)",
     },
     "character_traits": {"kind": "TEXT NOT NULL DEFAULT 'state'"},
+    "schedule_overrides": {
+        "start_time": "TEXT",
+        "end_time": "TEXT",
+    },
     "events": {
         "importance": "INTEGER NOT NULL DEFAULT 1",
         "source_message_start": "INTEGER",

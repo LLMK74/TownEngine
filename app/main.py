@@ -132,6 +132,8 @@ class OverrideIn(BaseModel):
     location_id: int | None = None
     activity: str = ""
     reason: str = ""
+    start_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class AdvanceIn(BaseModel):
@@ -863,12 +865,49 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(404, "Personnage inconnu")
         check_location(payload.location_id)
         cursor = conn.execute(
-            "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (character_id, payload.date_start, payload.date_end, payload.location_id, payload.activity, payload.reason),
+            "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason, start_time, end_time) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                character_id,
+                payload.date_start,
+                payload.date_end,
+                payload.location_id,
+                payload.activity,
+                payload.reason,
+                payload.start_time,
+                payload.end_time,
+            ),
         )
         conn.commit()
         return {"id": cursor.lastrowid}
+
+    @app.put("/api/overrides/{override_id}")
+    async def update_override(override_id: int, payload: OverrideIn):
+        row = conn.execute(
+            "SELECT * FROM schedule_overrides WHERE id = ?", (override_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Exception inconnue")
+        if payload.date_end < payload.date_start:
+            raise HTTPException(422, "date_end avant date_start")
+        if payload.location_id is not None:
+            check_location(payload.location_id)
+        conn.execute(
+            "UPDATE schedule_overrides SET date_start = ?, date_end = ?, location_id = ?, activity = ?, "
+            "reason = ?, start_time = ?, end_time = ? WHERE id = ?",
+            (
+                payload.date_start,
+                payload.date_end,
+                payload.location_id,
+                payload.activity,
+                payload.reason,
+                payload.start_time,
+                payload.end_time,
+                override_id,
+            ),
+        )
+        conn.commit()
+        return {"ok": True}
 
     @app.delete("/api/overrides/{override_id}")
     async def delete_override(override_id: int):
