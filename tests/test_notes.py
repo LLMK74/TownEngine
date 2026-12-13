@@ -55,6 +55,15 @@ def test_traits_crud(tmp_path):
     notes = client.get(f"/api/characters/{mira}/traits").json()
     assert [n["kind"] for n in notes] == ["belief", "state"]
     trait_id = notes[0]["id"]
+    edited = client.put(
+        f"/api/traits/{trait_id}",
+        json={"trait": "croit que tout va bien", "kind": "belief"},
+    )
+    assert edited.status_code == 200
+    notes = client.get(f"/api/characters/{mira}/traits").json()
+    assert notes[0]["trait"] == "croit que tout va bien"
+    assert notes[0]["kind"] == "belief"
+    assert client.put(f"/api/traits/{9999}", json={"trait": "x"}).status_code == 404
     assert client.delete(f"/api/traits/{trait_id}").status_code == 200
     remaining = client.get(f"/api/characters/{mira}/traits").json()
     assert [n["trait"] for n in remaining] == ["fatiguée"]

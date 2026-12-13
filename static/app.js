@@ -405,29 +405,72 @@ async function loadNotes() {
       const text = document.createElement("span");
       text.textContent = note.trait;
       text.title = formatTime(note.start_time);
+      const actions = document.createElement("span");
+      actions.className = "note-actions";
+      const edit = document.createElement("button");
+      edit.textContent = "✎";
+      edit.title = "Modifier la note";
+      edit.addEventListener("click", () => startNoteEdit(note));
       const del = document.createElement("button");
       del.textContent = "✕";
       del.title = "Retirer la note";
       del.addEventListener("click", async () => {
         await fetch(`/api/traits/${note.id}`, { method: "DELETE" });
+        if (editingNoteId === note.id) resetNoteEdit();
         loadNotes();
       });
-      row.append(text, del);
+      actions.append(edit, del);
+      row.append(text, actions);
       container.appendChild(row);
     }
   }
 }
+
+let editingNoteId = null;
+
+function startNoteEdit(note) {
+  editingNoteId = note.id;
+  $("note-kind").value = note.kind || "state";
+  $("note-text").value = note.trait;
+  $("note-edit-note").textContent = `Modification de la note #${note.id}`;
+  $("note-edit-note").classList.remove("hidden");
+  $("note-edit-cancel").classList.remove("hidden");
+  $("note-submit").textContent = "Enregistrer";
+  $("note-text").focus();
+}
+
+function resetNoteEdit() {
+  editingNoteId = null;
+  $("note-edit-note").classList.add("hidden");
+  $("note-edit-cancel").classList.add("hidden");
+  $("note-submit").textContent = "Ajouter la note";
+}
+
+$("note-edit-cancel").addEventListener("click", () => {
+  resetNoteEdit();
+  $("note-text").value = "";
+});
 
 $("note-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedCharacterId) return;
   const text = $("note-text").value.trim();
   if (!text) return;
-  await fetch(`/api/characters/${selectedCharacterId}/traits`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ trait: text, kind: $("note-kind").value }),
-  });
+  const body = JSON.stringify({ trait: text, kind: $("note-kind").value });
+  if (editingNoteId) {
+    await fetch(`/api/traits/${editingNoteId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    resetNoteEdit();
+  } else {
+    await fetch(`/api/characters/${selectedCharacterId}/traits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  }
   $("note-text").value = "";
   loadNotes();
 });

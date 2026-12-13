@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=34">
+  <link rel="stylesheet" href="/style.css?v=35">
 </head>
 <body>
   <main class="layout">
@@ -157,7 +157,9 @@
                 </select>
                 <input id="note-text" placeholder="Note (ex : croit que Mira a été enlevée)">
               </div>
-              <button type="submit">Ajouter la note</button>
+              <p id="note-edit-note" class="muted hidden"></p>
+              <button type="submit" id="note-submit">Ajouter la note</button>
+              <button type="button" id="note-edit-cancel" class="secondary hidden">Annuler la modification</button>
             </form>
             <h3>Déplacement</h3>
             <form id="move-form" class="char-form">
@@ -252,6 +254,6 @@
       <p id="mutate-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=34"></script>
+  <script src="/app.js?v=35"></script>
 </body>
 </html>
