@@ -24,15 +24,18 @@ def open_position(conn: sqlite3.Connection, character_id: int) -> sqlite3.Row | 
 
 def resolve_at(conn: sqlite3.Connection, character_id: int, dt: datetime) -> tuple[int | None, str | None, str]:
     day = dt.strftime("%Y-%m-%d")
-    override = conn.execute(
+    moment = dt.time()
+    overrides = conn.execute(
         "SELECT * FROM schedule_overrides WHERE character_id = ? AND date_start <= ? AND date_end >= ? "
-        "ORDER BY id DESC LIMIT 1",
+        "ORDER BY id DESC",
         (character_id, day, day),
-    ).fetchone()
-    if override is not None:
+    ).fetchall()
+    for override in overrides:
+        if override["start_time"] and override["end_time"]:
+            if not (parse_hhmm(override["start_time"]) <= moment < parse_hhmm(override["end_time"])):
+                continue
         return override["location_id"], override["activity"] or None, "override"
     weekday = dt.isoweekday()
-    moment = dt.time()
     for rule in conn.execute(
         "SELECT * FROM schedules WHERE character_id = ? ORDER BY id", (character_id,)
     ):
@@ -51,18 +54,26 @@ def plan_interval(
     conn: sqlite3.Connection, character_id: int, t0: datetime, t1: datetime
 ) -> list[list]:
     bounds = {t0, t1}
-    for rule in conn.execute(
-        "SELECT * FROM schedules WHERE character_id = ?", (character_id,)
-    ):
-        start = parse_hhmm(rule["start_time"])
-        end = parse_hhmm(rule["end_time"])
-        day = t0.date()
-        while day <= t1.date():
-            for moment in (start, end):
-                candidate = datetime.combine(day, moment)
-                if t0 < candidate < t1:
-                    bounds.add(candidate)
-            day += timedelta(days=1)
+    for table, has_days in (("schedules", True), ("schedule_overrides", False)):
+        for rule in conn.execute(
+            f"SELECT * FROM {table} WHERE character_id = ?", (character_id,)
+        ):
+            if has_days:
+                marks = (parse_hhmm(rule["start_time"]), parse_hhmm(rule["end_time"]))
+                first_day, last_day = t0.date(), t1.date()
+            else:
+                if not (rule["start_time"] and rule["end_time"]):
+                    continue
+                marks = (parse_hhmm(rule["start_time"]), parse_hhmm(rule["end_time"]))
+                first_day = max(t0.date(), datetime.strptime(rule["date_start"], "%Y-%m-%d").date())
+                last_day = min(t1.date(), datetime.strptime(rule["date_end"], "%Y-%m-%d").date())
+            day = first_day
+            while day <= last_day:
+                for moment in marks:
+                    candidate = datetime.combine(day, moment)
+                    if t0 < candidate < t1:
+                        bounds.add(candidate)
+                day += timedelta(days=1)
     marks = sorted(bounds)
     merged: list[list] = []
     for start, end in zip(marks, marks[1:]):
@@ -162,8 +173,13 @@ def schedule_summary(conn: sqlite3.Connection, character_id: int) -> str:
         (character_id, datetime.now().strftime("%Y-%m-%d")),
     ).fetchall()
     for override in overrides:
+        slot = (
+            f" {override['start_time']}-{override['end_time']}"
+            if override["start_time"] and override["end_time"]
+            else ""
+        )
         lines.append(
-            f"- Exception du {override['date_start']} au {override['date_end']}: "
+            f"- Exception du {override['date_start']} au {override['date_end']}{slot}: "
             f"{override['reason'] or override['activity'] or 'absence'}"
         )
     return "\n".join(lines)

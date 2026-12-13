@@ -559,3 +559,55 @@ textarea, input, select, button {
   color: var(--muted);
   font-size: .75rem;
 }
+
+.calendar {
+  display: grid;
+  grid-template-columns: 42px repeat(7, 1fr);
+  grid-template-rows: auto repeat(24, 16px);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: .68rem;
+  margin-bottom: .5rem;
+}
+
+.cal-head {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: center;
+  font-weight: 600;
+  color: var(--muted);
+  padding: .2rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.cal-head:first-child {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.cal-hour {
+  grid-column: 1;
+  text-align: right;
+  padding-right: .3rem;
+  color: var(--muted);
+  font-size: .6rem;
+  line-height: 16px;
+}
+
+.cal-cell {
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.cal-block {
+  border: 1px solid;
+  border-radius: 4px;
+  padding: 0 3px;
+  font-size: .62rem;
+  line-height: 1.2;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  z-index: 1;
+}

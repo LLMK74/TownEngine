@@ -761,17 +761,110 @@ async function loadSchedules() {
     const li = document.createElement("li");
     li.className = "override";
     const loc = locations.find((l) => l.id === ov.location_id);
-    li.textContent = `⚠ ${ov.date_start} → ${ov.date_end} : ${ov.reason || loc?.name || "absence"}`;
+    const slot = ov.start_time && ov.end_time ? ` ${ov.start_time}–${ov.end_time}` : "";
+    li.textContent = `⚠ ${ov.date_start} → ${ov.date_end}${slot} : ${ov.reason || loc?.name || ov.activity || "absence"}`;
+    const edit = document.createElement("button");
+    edit.textContent = "✎";
+    edit.title = "Modifier l'exception";
+    edit.addEventListener("click", () => startOverrideEdit(ov));
     const del = document.createElement("button");
     del.textContent = "✕";
     del.addEventListener("click", async () => {
       await fetch(`/api/overrides/${ov.id}`, { method: "DELETE" });
+      if (editingOverrideId === ov.id) resetOverrideEdit();
       loadSchedules();
     });
-    li.appendChild(del);
+    li.append(edit, del);
     list.appendChild(li);
   }
+  renderCalendar(data.schedules);
 }
+
+function locationHue(locId) {
+  return ((locId ?? 0) * 137 + 25) % 360;
+}
+
+function renderCalendar(schedules) {
+  const cal = $("calendar-view");
+  cal.innerHTML = "";
+  const days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+  const corner = document.createElement("span");
+  corner.className = "cal-head";
+  cal.appendChild(corner);
+  for (const day of days) {
+    const head = document.createElement("span");
+    head.className = "cal-head";
+    head.textContent = day;
+    cal.appendChild(head);
+  }
+  for (let hour = 0; hour < 24; hour++) {
+    const label = document.createElement("span");
+    label.className = "cal-hour";
+    label.style.gridRow = hour + 2;
+    label.textContent = hour % 2 === 0 ? `${String(hour).padStart(2, "0")}h` : "";
+    cal.appendChild(label);
+    for (let day = 1; day <= 7; day++) {
+      const cell = document.createElement("span");
+      cell.className = "cal-cell";
+      cell.style.gridRow = hour + 2;
+      cell.style.gridColumn = day + 1;
+      cal.appendChild(cell);
+    }
+  }
+  for (const rule of schedules) {
+    const startHour = timeToHours(rule.start_time);
+    const endHour = timeToHours(rule.end_time);
+    if (endHour <= startHour) continue;
+    const loc = locations.find((l) => l.id === rule.location_id);
+    const hue = locationHue(rule.location_id);
+    for (const day of rule.days.split(",")) {
+      const block = document.createElement("div");
+      block.className = "cal-block";
+      block.style.gridColumn = String(Number(day) + 1);
+      block.style.gridRow = `${Math.floor(startHour) + 2} / ${Math.floor(endHour) + 2}`;
+      block.style.background = `hsla(${hue}, 55%, 45%, .35)`;
+      block.style.borderColor = `hsla(${hue}, 55%, 60%, .8)`;
+      block.textContent = rule.activity || loc?.name || "";
+      block.title = `${formatDays(rule.days)} ${rule.start_time}–${rule.end_time} : ${loc?.name || "—"}${rule.activity ? ` (${rule.activity})` : ""}`;
+      cal.appendChild(block);
+    }
+  }
+}
+
+function timeToHours(value) {
+  const [h, m] = value.split(":").map(Number);
+  return h + m / 60;
+}
+
+let editingOverrideId = null;
+
+function startOverrideEdit(ov) {
+  editingOverrideId = ov.id;
+  $("ov-start").value = ov.date_start;
+  $("ov-end").value = ov.date_end;
+  $("ov-location").value = ov.location_id ?? "";
+  $("ov-reason").value = ov.reason || "";
+  $("ov-time-start").value = ov.start_time || "";
+  $("ov-time-end").value = ov.end_time || "";
+  $("ov-edit-note").textContent = `Modification de l'exception #${ov.id}`;
+  $("ov-edit-note").classList.remove("hidden");
+  $("ov-edit-cancel").classList.remove("hidden");
+  $("ov-submit").textContent = "Enregistrer";
+}
+
+function resetOverrideEdit() {
+  editingOverrideId = null;
+  $("ov-edit-note").classList.add("hidden");
+  $("ov-edit-cancel").classList.add("hidden");
+  $("ov-submit").textContent = "Ajouter l'exception";
+}
+
+$("ov-edit-cancel").addEventListener("click", () => {
+  resetOverrideEdit();
+  $("ov-reason").value = "";
+  $("ov-time-start").value = "";
+  $("ov-time-end").value = "";
+});
 
 function formatDays(days) {
   const nums = days.split(",").map(Number).sort();
@@ -859,17 +952,31 @@ $("schedule-form").addEventListener("submit", async (event) => {
 $("override-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedCharacterId) return;
-  await fetch(`/api/characters/${selectedCharacterId}/overrides`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      date_start: $("ov-start").value,
-      date_end: $("ov-end").value,
-      location_id: $("ov-location").value || null,
-      reason: $("ov-reason").value,
-    }),
+  const body = JSON.stringify({
+    date_start: $("ov-start").value,
+    date_end: $("ov-end").value,
+    location_id: $("ov-location").value || null,
+    reason: $("ov-reason").value,
+    start_time: $("ov-time-start").value || null,
+    end_time: $("ov-time-end").value || null,
   });
+  if (editingOverrideId) {
+    await fetch(`/api/overrides/${editingOverrideId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    resetOverrideEdit();
+  } else {
+    await fetch(`/api/characters/${selectedCharacterId}/overrides`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  }
   $("ov-reason").value = "";
+  $("ov-time-start").value = "";
+  $("ov-time-end").value = "";
   loadSchedules();
 });
 
