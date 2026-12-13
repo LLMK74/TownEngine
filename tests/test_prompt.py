@@ -43,6 +43,32 @@ def test_system_prompt_contains_character_and_rules(tmp_path):
     assert "samedi 15 mars 2087, 20:30" in prompt
 
 
+def test_system_prompt_scene_shows_roles_and_relations(tmp_path):
+    conn = make_world(tmp_path)
+    jay = conn.execute(
+        "INSERT INTO characters (name, description, personality, current_location_id) VALUES (?, ?, ?, 2)",
+        ("Jay", "Professeur à l'université, la quarantaine", "Sévère mais juste"),
+    ).lastrowid
+    mira = conn.execute("SELECT * FROM characters").fetchone()
+    jay_row = conn.execute("SELECT * FROM characters WHERE id = ?", (jay,)).fetchone()
+    conn.execute(
+        "INSERT INTO relations (character_a, character_b, status, start_time) VALUES (?, ?, ?, '2087-03-15T08:00')",
+        (jay, mira["id"], "professeur de Mira"),
+    )
+    conn.commit()
+
+    prompt = build_system_prompt(
+        conn,
+        mira,
+        datetime.fromisoformat("2087-03-15T20:30"),
+        "",
+        scene=[mira, jay_row],
+    )
+    assert "Professeur à l'université" in prompt
+    assert "caractère : Sévère mais juste" in prompt
+    assert "relation : professeur de Mira" in prompt
+
+
 def test_system_prompt_reply_style_and_limit(tmp_path):
     conn = make_world(tmp_path)
     character = conn.execute("SELECT * FROM characters").fetchone()

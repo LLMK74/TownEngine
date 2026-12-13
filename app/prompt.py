@@ -129,14 +129,32 @@ def build_system_prompt(
     others = [c for c in (scene or []) if c["id"] != character["id"]]
     if persona is not None:
         line = f"L'utilisateur parle en tant que : {persona['name']}"
-        if persona["description"]:
-            line += f" — {persona['description']}"
+        persona_desc = (persona["description"] or "").strip()
+        if persona_desc:
+            if len(persona_desc) > 160:
+                persona_desc = persona_desc[:160].rstrip() + "…"
+            line += f" — {persona_desc}"
         sections.append(f"## Interlocuteur\n{line}\n")
     if others:
         lines = []
         for other in others:
-            desc = other["description"] or "personnage du monde"
-            lines.append(f"- {other['name']} : {desc}")
+            desc = (other["description"] or "").strip() or "personnage du monde"
+            if len(desc) > 160:
+                desc = desc[:160].rstrip() + "…"
+            line = f"- {other['name']} : {desc}"
+            personality = (other["personality"] or "").strip()
+            if personality:
+                if len(personality) > 120:
+                    personality = personality[:120].rstrip() + "…"
+                line += f" — caractère : {personality}"
+            relation = conn.execute(
+                "SELECT status FROM relations WHERE end_time IS NULL AND "
+                "((character_a = ? AND character_b = ?) OR (character_a = ? AND character_b = ?)) LIMIT 1",
+                (character["id"], other["id"], other["id"], character["id"]),
+            ).fetchone()
+            if relation:
+                line += f" — relation : {relation['status']}"
+            lines.append(line)
         note = (
             f"## Scène multi-personnages\n"
             f"Tu incarnes UNIQUEMENT {character['name']}. Les personnages suivants sont présents "
