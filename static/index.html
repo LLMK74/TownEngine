@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=27">
+  <link rel="stylesheet" href="/style.css?v=28">
 </head>
 <body>
   <main class="layout">
@@ -143,6 +143,8 @@
             <p id="detail-description" class="detail-text"></p>
             <h3>Personnalité</h3>
             <p id="detail-personality" class="detail-text"></p>
+            <h3>Relations</h3>
+            <ul id="detail-relations" class="relations-list"></ul>
           </div>
           <div id="schedule-editor" class="schedule-editor">
           <h3 id="schedule-title">Emploi du temps</h3>
@@ -155,7 +157,9 @@
               <select id="sched-location"></select>
             </div>
             <input id="sched-activity" placeholder="Activité (ex : travail, apéro…)">
-            <button type="submit">Ajouter la règle</button>
+            <p id="sched-edit-note" class="muted hidden"></p>
+            <button type="submit" id="sched-submit">Ajouter la règle</button>
+            <button type="button" id="sched-edit-cancel" class="secondary hidden">Annuler la modification</button>
           </form>
           <form id="override-form" class="schedule-form">
             <h3>Exception (override)</h3>
@@ -195,6 +199,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=27"></script>
+  <script src="/app.js?v=28"></script>
 </body>
 </html>
