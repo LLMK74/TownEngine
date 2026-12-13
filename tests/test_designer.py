@@ -46,12 +46,13 @@ def test_apply_design_full(tmp_path):
             },
         ],
         "relations": [{"character": "Tom", "status": "collegues", "note": "même tour"}],
+        "occupations": ["secrétaire à la Tour Meridian", "habituée du Bar Le Zinc"],
     }
     created, error = apply_design(conn, proposal, "2087-03-22T08:00", "local")
     assert error is None
     assert created["name"] == "Jane"
     assert created["home"] == "Appartement de Jane"
-    assert len(created["details"]) == 3
+    assert len(created["details"]) == 5
     assert created["rejected"] == []
     row = conn.execute("SELECT * FROM characters WHERE name = 'Jane'").fetchone()
     assert row["home_location_id"] == row["current_location_id"]
@@ -59,6 +60,11 @@ def test_apply_design_full(tmp_path):
     assert home["parent_id"] == city
     assert conn.execute("SELECT COUNT(*) FROM schedules WHERE character_id = ?", (row["id"],)).fetchone()[0] == 2
     assert conn.execute("SELECT COUNT(*) FROM location_history WHERE character_id = ?", (row["id"],)).fetchone()[0] == 1
+    occupations = conn.execute(
+        "SELECT trait FROM character_traits WHERE character_id = ? AND kind = 'state' ORDER BY id",
+        (row["id"],),
+    ).fetchall()
+    assert [o["trait"] for o in occupations] == ["secrétaire à la Tour Meridian", "habituée du Bar Le Zinc"]
     intro = conn.execute(
         "SELECT * FROM events WHERE kind = 'fact' AND character_ids = ?",
         (str(row["id"]),),
@@ -217,6 +223,7 @@ def test_apply_adaptation_replaces_schedules(tmp_path):
             }
         ],
         "relations": [],
+        "occupations": ["analyste à la Tour Meridian"],
     }
     result, error = apply_adaptation(conn, tom, proposal, "2087-03-22T09:00", "local")
     assert error is None
@@ -231,6 +238,11 @@ def test_apply_adaptation_replaces_schedules(tmp_path):
         "SELECT summary FROM events WHERE character_ids = ?", (str(tom),)
     ).fetchall()
     assert any("changé de poste" in row["summary"] for row in intro)
+    occupation = conn.execute(
+        "SELECT trait FROM character_traits WHERE character_id = ? AND kind = 'state'",
+        (tom,),
+    ).fetchone()
+    assert occupation["trait"] == "analyste à la Tour Meridian"
 
 
 class AdaptLLM:
