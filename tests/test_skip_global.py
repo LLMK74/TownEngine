@@ -6,7 +6,13 @@ from fastapi.testclient import TestClient
 
 from app.config import Config
 from app.main import create_app
-from app.skip import fallback_summary, find_copresence, parse_global_reply
+from app.skip import (
+    build_triage_messages,
+    fallback_summary,
+    find_copresence,
+    parse_global_reply,
+    parse_triage_reply,
+)
 
 
 GLOBAL_REPLY = json.dumps(
@@ -92,6 +98,37 @@ def test_parse_global_reply_tolerates_garbage():
     assert len(entries) == 1
 
 
+def test_parse_triage_reply_filters_and_falls_back():
+    meetings = [{"characters": (1, 2)}, {"characters": (3, 4)}, {"characters": (5, 6)}]
+    assert parse_triage_reply('{"notable": [2, 0, 2, 9, "x"]}', meetings) == [
+        meetings[2],
+        meetings[0],
+    ]
+    assert parse_triage_reply("aucun json", meetings) == meetings
+    assert parse_triage_reply('{"notable": []}', meetings) == []
+
+
+def test_build_triage_messages_lists_indexed_meetings():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("CREATE TABLE locations (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("CREATE TABLE events (id INTEGER PRIMARY KEY, timestamp_world TEXT, time_end TEXT, superseded_by TEXT, character_ids TEXT, summary TEXT)")
+    conn.execute("INSERT INTO characters VALUES (1, 'Mira')")
+    conn.execute("INSERT INTO characters VALUES (2, 'Victor')")
+    conn.execute("INSERT INTO locations VALUES (3, 'Bar Le Zinc')")
+    meetings = [
+        {
+            "characters": (1, 2),
+            "location_id": 3,
+            "start": dt(2087, 3, 19, 16, 0),
+            "end": dt(2087, 3, 19, 18, 0),
+        }
+    ]
+    messages = build_triage_messages(conn, meetings, dt(2087, 3, 19, 8, 0), dt(2087, 3, 19, 23, 0))
+    assert "0. Mira et Victor à Bar Le Zinc de 16:00 à 18:00" in messages[1]["content"]
+
+
 def test_parse_global_reply_repairs_truncated_json():
     cut = GLOBAL_REPLY.index("Mira a aidé Victor") + 12
     truncated = "```json\n" + GLOBAL_REPLY[:cut]
@@ -158,6 +195,33 @@ def test_global_skip_without_session_and_llm_garbage(tmp_path):
     assert "Saut global de 1 h 00" in done["message"]["content"]
     assert "Mira : Bar Le Zinc (08:00–09:00)" in done["message"]["content"]
     assert client.post("/api/skip/global", json={"minutes": 60, "session_id": 999}).status_code == 404
+
+
+def test_global_skip_triage_filters_meetings(tmp_path):
+    class TriageNoneLLM:
+        async def stream_chat(self, messages, max_tokens=1024):
+            if "trieur" in messages[0]["content"]:
+                yield '{"notable": []}'
+            else:
+                yield "Rien de notable pendant cette période."
+
+    client = make_client(tmp_path, llm=TriageNoneLLM())
+    bar = client.post("/api/locations", json={"name": "Bar Le Zinc"}).json()["id"]
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    victor = client.post("/api/characters", json={"name": "Victor"}).json()["id"]
+    for character_id, start in ((mira, "10:00"), (victor, "16:00")):
+        client.post(
+            f"/api/characters/{character_id}/schedules",
+            json={"days": "1,2,3,4,5,6,7", "start_time": start, "end_time": "23:59", "location_id": bar},
+        )
+
+    with client.stream("POST", "/api/skip/global", json={"minutes": 900}) as response:
+        events = parse_sse("".join(response.iter_text()))
+
+    done = events[-1]
+    assert done["type"] == "done"
+    assert done["interactions"] == 0
+    assert client.get("/api/interactions").json() == []
 
 
 def test_fallback_summary_merges_same_location_segments():
