@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=30">
+  <link rel="stylesheet" href="/style.css?v=31">
 </head>
 <body>
   <main class="layout">
@@ -59,6 +59,18 @@
           <div id="end-scene-menu" class="hidden">
             <button id="extract-btn" class="secondary" type="button">Extraire les faits</button>
             <button id="end-scene-plain-btn" class="secondary" type="button">Terminer sans extraction</button>
+            <button id="end-scene-move-btn" class="secondary" type="button">Terminer et se déplacer…</button>
+            <form id="move-scene-form" class="hidden">
+              <label class="muted" for="move-scene-location">Nouveau lieu de la scène</label>
+              <select id="move-scene-location"></select>
+              <label class="muted">Personnages de la nouvelle scène</label>
+              <ul id="move-scene-characters" class="characters"></ul>
+              <input id="move-scene-note" placeholder="Raison du déplacement (optionnel)">
+              <div class="session-row">
+                <button type="submit">Terminer et ouvrir la nouvelle scène</button>
+                <button type="button" id="move-scene-cancel" class="secondary">Annuler</button>
+              </div>
+            </form>
           </div>
         </div>
         <p id="session-status" class="muted"></p>
@@ -206,6 +218,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=30"></script>
+  <script src="/app.js?v=31"></script>
 </body>
 </html>

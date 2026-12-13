@@ -939,6 +939,85 @@ $("end-scene-btn").addEventListener("click", async () => {
 
 $("end-scene-plain-btn").addEventListener("click", closeSession);
 
+$("end-scene-move-btn").addEventListener("click", async () => {
+  const form = $("move-scene-form");
+  form.classList.toggle("hidden");
+  if (form.classList.contains("hidden")) return;
+  const select = $("move-scene-location");
+  select.innerHTML = "";
+  for (const l of locations) {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.name;
+    select.appendChild(opt);
+  }
+  select.value = sceneLocationId ?? "";
+  const list = $("move-scene-characters");
+  list.innerHTML = "";
+  const state = await (await fetch("/api/state")).json();
+  const memberIds = new Set(sceneMembers.map((m) => m.id));
+  for (const c of state.characters) {
+    const li = document.createElement("li");
+    li.className = "character-item";
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = c.id;
+    box.checked = memberIds.has(c.id);
+    label.append(box, document.createTextNode(c.is_user ? `${c.name} (toi)` : c.name));
+    li.appendChild(label);
+    list.appendChild(li);
+  }
+  $("move-scene-note").value = "";
+});
+
+$("move-scene-cancel").addEventListener("click", () => {
+  $("move-scene-form").classList.add("hidden");
+});
+
+$("move-scene-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!sessionId) return;
+  const locationId = Number($("move-scene-location").value);
+  const characterIds = [
+    ...$("move-scene-characters").querySelectorAll("input:checked"),
+  ].map((box) => Number(box.value));
+  if (!locationId || characterIds.length === 0) {
+    $("session-status").textContent = "Choisis un lieu et au moins un personnage.";
+    return;
+  }
+  $("session-status").textContent = "Fin de scène et déplacement en cours…";
+  try {
+    const res = await fetch(`/api/sessions/${sessionId}/transition`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        location_id: locationId,
+        character_ids: characterIds,
+        note: $("move-scene-note").value.trim(),
+        extract: true,
+      }),
+    });
+    if (!res.ok) {
+      const detail = (await res.json()).detail || res.statusText;
+      $("session-status").textContent = `⚠️ Transition : ${detail}`;
+      return;
+    }
+    const data = await res.json();
+    sessionId = data.id;
+    localStorage.setItem("townengine_session", String(sessionId));
+    messagesEl.innerHTML = "";
+    $("end-scene-menu").classList.add("hidden");
+    $("move-scene-form").classList.add("hidden");
+    const rejected = data.rejected?.length ? ` (${data.rejected.length} déplacement(s) refusé(s))` : "";
+    $("session-status").textContent = `Nouvelle scène #${sessionId} ouverte${rejected}.`;
+    await loadParticipants();
+    await refresh();
+  } catch (err) {
+    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
+});
+
 $("end-scene-menu-btn").addEventListener("click", () => {
   $("end-scene-menu").classList.toggle("hidden");
 });
