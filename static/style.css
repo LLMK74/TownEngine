@@ -239,6 +239,32 @@ textarea, input, select, button {
   display: none;
 }
 
+#move-scene-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border, #333);
+}
+
+#move-scene-form.hidden {
+  display: none;
+}
+
+#move-scene-form select,
+#move-scene-form input {
+  width: 100%;
+}
+
+#move-scene-characters {
+  max-height: 160px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .character-item .member-remove {
   margin-left: auto;
   background: transparent;

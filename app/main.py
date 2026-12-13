@@ -83,6 +83,13 @@ class SessionIn(BaseModel):
     location_id: int | None = None
 
 
+class SessionTransitionIn(BaseModel):
+    location_id: int
+    character_ids: list[int] = Field(default_factory=list)
+    note: str = ""
+    extract: bool = True
+
+
 class ParticipantIn(BaseModel):
     character_id: int
 
@@ -471,6 +478,80 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             )
         conn.commit()
         return {"id": session_id}
+
+    @app.post("/api/sessions/{session_id}/transition")
+    async def transition_session(session_id: int, payload: SessionTransitionIn):
+        session = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session inconnue")
+        check_location(payload.location_id)
+        ids: list[int] = []
+        for cid in payload.character_ids:
+            if cid not in ids:
+                ids.append(cid)
+        if not ids:
+            raise HTTPException(400, "Au moins un personnage est requis")
+        for cid in ids:
+            if get_character(conn, cid) is None:
+                raise HTTPException(404, "Personnage inconnu")
+        now = clock.now().isoformat(timespec="minutes")
+        extraction = None
+        if payload.extract:
+            try:
+                extraction = await librarian_extract(conn, app.state.llm, session_id, config.llm_model)
+            except LLMError as exc:
+                raise HTTPException(502, f"LLM injoignable : {exc}")
+        characters = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM characters").fetchall()
+        }
+        locations = {
+            row["name"].lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM locations").fetchall()
+        }
+        destination = conn.execute(
+            "SELECT name FROM locations WHERE id = ?", (payload.location_id,)
+        ).fetchone()["name"]
+        moved: list[str] = []
+        rejected: list[str] = []
+        for cid in ids:
+            character = conn.execute(
+                "SELECT name, current_location_id FROM characters WHERE id = ?", (cid,)
+            ).fetchone()
+            if character["current_location_id"] == payload.location_id:
+                continue
+            ok, info = apply_mutation(
+                conn,
+                {
+                    "kind": "location_move",
+                    "character": character["name"],
+                    "location": destination,
+                    "note": payload.note,
+                },
+                characters,
+                locations,
+                now,
+                None,
+                None,
+                config.llm_model,
+            )
+            if ok:
+                moved.append(info)
+            else:
+                rejected.append(f"{character['name']} : {info}")
+                record_rejected(conn, {"kind": "location_move"}, now, info, None, None, config.llm_model)
+        cursor = conn.execute(
+            "INSERT INTO sessions (character_id, location_id) VALUES (?, ?)",
+            (ids[0], payload.location_id),
+        )
+        new_session_id = cursor.lastrowid
+        for position, cid in enumerate(ids):
+            conn.execute(
+                "INSERT INTO session_characters (session_id, character_id, position) VALUES (?, ?, ?)",
+                (new_session_id, cid, position),
+            )
+        conn.commit()
+        return {"id": new_session_id, "moved": moved, "rejected": rejected, "extraction": extraction}
 
     @app.get("/api/sessions/{session_id}")
     async def get_session(session_id: int):
