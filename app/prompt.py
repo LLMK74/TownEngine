@@ -68,6 +68,7 @@ def build_system_prompt(
     scene: list[sqlite3.Row] | None = None,
     persona: sqlite3.Row | None = None,
     scene_location: str | None = None,
+    max_reply_chars: int = 300,
 ) -> str:
     resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
     location_id = resolved if resolved is not None else character["current_location_id"]
@@ -78,6 +79,13 @@ def build_system_prompt(
         if row and row["description"]:
             location_desc = f"\n{row['description']}"
     sections = [SYSTEM_HEADER]
+    sections.append(
+        "## Style de réponse\n"
+        f"Réponds en au plus {max_reply_chars} caractères. Fais avancer la scène avec du dialogue : "
+        "les paroles du personnage sont l'essentiel de la réponse. Les descriptions d'action ou "
+        "de décor restent très brèves (une ligne maximum, en *italiques*) et n'expliquent jamais "
+        "ce que le personnage va faire ensuite.\n"
+    )
     if world_rules.strip():
         sections.append(f"## Règles du monde\n{world_rules.strip()}\n")
     sections.append(

@@ -7,6 +7,7 @@ start_time = "2087-03-15T08:00"
 minutes_per_message = 2
 
 [context]
+max_reply_chars = 300
 max_context_tokens = 24576
 recent_budget_tokens = 16384
 

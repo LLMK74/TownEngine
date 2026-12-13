@@ -905,6 +905,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     scene=participants,
                     persona=persona,
                     scene_location=scene_location,
+                    max_reply_chars=config.max_reply_chars,
                 )
                 llm_messages = build_llm_messages(
                     conn,
@@ -923,8 +924,9 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     }
                 )
                 collected: list[str] = []
+                reply_tokens = max(64, config.max_reply_chars // config.chars_per_token + 96)
                 try:
-                    async for delta in app.state.llm.stream_chat(llm_messages):
+                    async for delta in app.state.llm.stream_chat(llm_messages, max_tokens=reply_tokens):
                         collected.append(delta)
                         yield sse({"type": "delta", "character": responder["name"], "text": delta})
                 except LLMError as exc:
