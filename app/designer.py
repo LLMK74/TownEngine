@@ -244,3 +244,174 @@ def apply_design(
         },
         None,
     )
+
+
+ADAPTER_VERSION = 1
+
+ADAPTER_SYSTEM = """Tu es l'assistant d'un monde de roleplay. On te donne un personnage EXISTANT
+(état actuel complet) et une consigne d'adaptation de l'utilisateur. Produis l'état mis à jour
+et réponds UNIQUEMENT avec le JSON strict :
+{"name": "nom actuel du personnage, SANS le changer",
+"description": "description complète révisée, intégrant la consigne",
+"personality": "personnalité complète révisée, intégrant la consigne",
+"intro": "une à deux phrases pour le journal du monde, résumant ce qui change",
+"home": {"name": "Nom du domicile", "parent": "Lieu parent existant ou absent", "description": "texte court"},
+"schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
+"relations": [{"character": "Nom existant", "status": "un ou deux mots", "note": "texte court"}]}
+Règles :
+- Reprends tout ce qui reste valide : l'emploi du temps renvoyé est la liste COMPLÈTE après
+  adaptation (règles conservées + modifiées + nouvelles). Ne supprime une règle que si la
+  consigne le demande.
+- Jours : 1=lundi … 7=dimanche. Les schedules utilisent uniquement des lieux EXISTANTS ;
+  le domicile peut être créé s'il change.
+- Les relations ne lient que des personnages EXISTANTS ; inclus seulement celles à créer ou
+  mettre à jour.
+- Ne renomme jamais le personnage. N'invente pas d'autre personnage.
+- Réponds UNIQUEMENT avec le JSON."""
+
+
+def build_adapter_messages(
+    conn: sqlite3.Connection,
+    character: sqlite3.Row,
+    instruction: str,
+    notes: str = "",
+) -> list[dict]:
+    lines = [*_world_lines(conn)]
+    if notes:
+        lines.append("Notes sur le monde : " + notes)
+    lines.append("")
+    lines.append(f"Personnage à adapter : {character['name']}")
+    lines.append(f"Description actuelle : {character['description'] or 'non définie'}")
+    lines.append(f"Personnalité actuelle : {character['personality'] or 'non définie'}")
+    if character["home_location_id"] is not None:
+        home = conn.execute(
+            "SELECT name FROM locations WHERE id = ?", (character["home_location_id"],)
+        ).fetchone()
+        if home:
+            lines.append(f"Domicile actuel : {home['name']}")
+    schedules = [
+        f"[{row['id']}] {row['days']} {row['start_time']}-{row['end_time']} @ {row['lname'] or 'aucun'} — {row['activity']}"
+        for row in conn.execute(
+            "SELECT s.id, s.days, s.start_time, s.end_time, s.activity, l.name AS lname "
+            "FROM schedules s LEFT JOIN locations l ON l.id = s.location_id "
+            "WHERE s.character_id = ? ORDER BY s.id",
+            (character["id"],),
+        ).fetchall()
+    ]
+    if schedules:
+        lines.append("Emploi du temps actuel :")
+        lines.extend(schedules)
+    traits = [
+        row["trait"]
+        for row in conn.execute(
+            "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+            "ORDER BY id DESC LIMIT 5",
+            (character["id"],),
+        ).fetchall()
+    ]
+    if traits:
+        lines.append("État actuel : " + ", ".join(traits))
+    lines.append("")
+    lines.append(f"Consigne d'adaptation : {instruction}")
+    return [
+        {"role": "system", "content": ADAPTER_SYSTEM},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def apply_adaptation(
+    conn: sqlite3.Connection, character_id: int, proposal: dict, when: str, model: str
+) -> tuple[dict | None, str | None]:
+    character = conn.execute("SELECT * FROM characters WHERE id = ?", (character_id,)).fetchone()
+    if character is None:
+        return None, "personnage inconnu"
+    description = str(proposal.get("description") or "").strip()
+    personality = str(proposal.get("personality") or "").strip()
+    if description:
+        conn.execute("UPDATE characters SET description = ? WHERE id = ?", (description, character_id))
+    if personality:
+        conn.execute("UPDATE characters SET personality = ? WHERE id = ?", (personality, character_id))
+    locations = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+    home = proposal.get("home") if isinstance(proposal.get("home"), dict) else {}
+    home_name = str(home.get("name") or "").strip()
+    if home_name:
+        home_id = locations.get(home_name.lower())
+        if home_id is None:
+            ok, info = apply_mutation(
+                conn,
+                {
+                    "kind": "location_create",
+                    "name": home_name,
+                    "parent": str(home.get("parent") or "").strip(),
+                    "description": str(home.get("description") or f"Domicile de {character['name']}"),
+                },
+                {},
+                locations,
+                when,
+                None,
+                None,
+                model,
+            )
+            if not ok:
+                return None, f"domicile : {info}"
+            home_id = conn.execute(
+                "SELECT id FROM locations WHERE lower(name) = lower(?)", (home_name,)
+            ).fetchone()["id"]
+        conn.execute(
+            "UPDATE characters SET home_location_id = ? WHERE id = ?", (home_id, character_id)
+        )
+    conn.execute("DELETE FROM schedules WHERE character_id = ?", (character_id,))
+    characters = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    locations = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+    details: list[str] = []
+    rejected: list[str] = []
+    for entry in proposal.get("schedules") or []:
+        if not isinstance(entry, dict):
+            continue
+        mutation = {"kind": "schedule_add", "character": character["name"], **entry}
+        ok, info = apply_mutation(conn, mutation, characters, locations, when, None, None, model)
+        if ok:
+            details.append(info)
+        else:
+            rejected.append(f"schedule : {info}")
+            record_rejected(conn, mutation, when, info, None, None, model)
+    for entry in proposal.get("relations") or []:
+        if not isinstance(entry, dict):
+            continue
+        mutation = {
+            "kind": "relation_update",
+            "characters": [character["name"], str(entry.get("character") or "").strip()],
+            "status": str(entry.get("status") or "").strip(),
+            "note": str(entry.get("note") or "").strip(),
+        }
+        ok, info = apply_mutation(conn, mutation, characters, locations, when, None, None, model)
+        if ok:
+            details.append(info)
+        else:
+            rejected.append(f"relation : {info}")
+            record_rejected(conn, mutation, when, info, None, None, model)
+    intro = str(proposal.get("intro") or "").strip()
+    if intro:
+        conn.execute(
+            "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance) "
+            "VALUES (?, NULL, 'fact', ?, NULL, ?, 2)",
+            (when, str(character_id), intro),
+        )
+    return (
+        {
+            "id": character_id,
+            "name": character["name"],
+            "details": details,
+            "rejected": rejected,
+        },
+        None,
+    )

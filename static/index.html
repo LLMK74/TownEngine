@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=25">
+  <link rel="stylesheet" href="/style.css?v=26">
 </head>
 <body>
   <main class="layout">
@@ -171,8 +171,15 @@
         <div class="detail-actions">
           <button type="button" id="detail-persona" class="secondary">C'est mon personnage</button>
           <button type="button" id="detail-edit" class="secondary">Modifier</button>
+          <button type="button" id="detail-adapt" class="secondary">✨ Compléter avec l'IA</button>
           <button type="button" id="detail-delete" class="secondary">Supprimer</button>
         </div>
+        <form id="detail-adapt-form" class="char-form hidden">
+          <h3>Compléter avec l'IA</h3>
+          <textarea id="detail-adapt-instruction" rows="3" placeholder="Ex : elle travaille maintenant à la Tour Meridian, sa sœur June vit avec elle, elle rentre plus tôt le vendredi"></textarea>
+          <button type="submit">Adapter le personnage</button>
+          <p id="detail-adapt-status" class="muted"></p>
+        </form>
         <form id="detail-edit-form" class="char-form hidden">
           <h3>Modifier le personnage</h3>
           <input id="detail-edit-name" placeholder="Nom" required>
@@ -187,6 +194,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=25"></script>
+  <script src="/app.js?v=26"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 import json
 
 from app.db import connect, init_world_state
-from app.designer import apply_design, parse_design, parse_notes
+from app.designer import apply_adaptation, apply_design, parse_design, parse_notes
 
 
 def make_world(tmp_path):
@@ -191,3 +191,107 @@ def test_generate_endpoint_two_llm_calls(tmp_path):
 class BadLLM:
     async def stream_chat(self, messages, max_tokens=1024):
         yield "réponse sans json"
+
+
+def test_apply_adaptation_replaces_schedules(tmp_path):
+    conn, tom, bar, tower, city = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO schedules (character_id, days, start_time, end_time, activity) "
+        "VALUES (?, '1,2,3,4,5', '09:00', '17:00', 'ancien poste')",
+        (tom,),
+    )
+    conn.commit()
+    proposal = {
+        "name": "Tom",
+        "description": "Analyste, nouvelles lunettes",
+        "personality": "plus posé",
+        "intro": "Tom a changé de poste.",
+        "home": {"name": "Appartement de Tom", "parent": "Quartier des Lilas"},
+        "schedules": [
+            {
+                "days": "1,2,3,4,5",
+                "start_time": "10:00",
+                "end_time": "18:00",
+                "location": "Tour Meridian",
+                "activity": "nouveau poste",
+            }
+        ],
+        "relations": [],
+    }
+    result, error = apply_adaptation(conn, tom, proposal, "2087-03-22T09:00", "local")
+    assert error is None
+    assert result["rejected"] == []
+    row = conn.execute("SELECT * FROM characters WHERE id = ?", (tom,)).fetchone()
+    assert row["description"] == "Analyste, nouvelles lunettes"
+    assert row["home_location_id"] is not None
+    schedules = conn.execute("SELECT * FROM schedules WHERE character_id = ?", (tom,)).fetchall()
+    assert len(schedules) == 1
+    assert schedules[0]["activity"] == "nouveau poste"
+    intro = conn.execute(
+        "SELECT summary FROM events WHERE character_ids = ?", (str(tom),)
+    ).fetchall()
+    assert any("changé de poste" in row["summary"] for row in intro)
+
+
+class AdaptLLM:
+    def __init__(self):
+        self.calls = 0
+
+    async def stream_chat(self, messages, max_tokens=1024):
+        self.calls += 1
+        if self.calls == 1:
+            yield json.dumps({"notes": "Mira travaille désormais à la Tour Meridian"})
+        else:
+            yield json.dumps(
+                {
+                    "name": "Mira",
+                    "description": "Serveuse devenue analyste",
+                    "personality": "rigoureuse",
+                    "intro": "Mira a changé de métier.",
+                    "home": {"name": "Studio de Mira"},
+                    "schedules": [
+                        {
+                            "days": "1,2,3,4,5",
+                            "start_time": "09:00",
+                            "end_time": "17:00",
+                            "location": "Tour Meridian",
+                            "activity": "analyse",
+                        }
+                    ],
+                    "relations": [],
+                }
+            )
+
+
+def test_adapt_endpoint_updates_character(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.config import Config
+    from app.main import create_app
+
+    config = Config(
+        llm_url="http://localhost:5001",
+        llm_model="local",
+        world_start_time="2087-03-22T08:00",
+        minutes_per_message=2,
+        recent_budget_tokens=4096,
+        chars_per_token=4,
+        server_host="127.0.0.1",
+        server_port=8420,
+        base_dir=tmp_path,
+    )
+    llm = AdaptLLM()
+    client = TestClient(create_app(config, llm=llm))
+    mira = client.post("/api/characters", json={"name": "Mira"}).json()["id"]
+    tower = client.post("/api/locations", json={"name": "Tour Meridian"}).json()["id"]
+    response = client.post(
+        f"/api/characters/{mira}/adapt",
+        json={"instruction": "Elle travaille maintenant à la Tour Meridian"},
+    )
+    assert response.status_code == 200
+    assert llm.calls == 2
+    state = client.get("/api/state").json()
+    character = next(c for c in state["characters"] if c["id"] == mira)
+    assert character["description"] == "Serveuse devenue analyste"
+    schedules = client.get(f"/api/characters/{mira}/schedules").json()
+    assert schedules["schedules"][0]["location_id"] == tower

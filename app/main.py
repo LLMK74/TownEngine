@@ -11,7 +11,15 @@ from datetime import datetime, timedelta
 from .clock import Clock
 from .config import Config, load_config
 from .db import connect, init_world_state
-from .designer import apply_design, build_designer_messages, build_research_messages, parse_design, parse_notes
+from .designer import (
+    apply_adaptation,
+    apply_design,
+    build_adapter_messages,
+    build_designer_messages,
+    build_research_messages,
+    parse_design,
+    parse_notes,
+)
 from .kobold import LLMClient, LLMError
 from .librarian import extract as librarian_extract
 from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
@@ -48,6 +56,10 @@ class CharacterIn(BaseModel):
     location_id: int | None = None
     home_location_id: int | None = None
     is_user: bool = False
+
+
+class CharacterAdaptIn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
 
 
 class CharacterUpdate(BaseModel):
@@ -349,6 +361,35 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(502, f"Création refusée : {error}")
         conn.commit()
         return created
+
+    @app.post("/api/characters/{character_id}/adapt")
+    async def adapt_character(character_id: int, payload: CharacterAdaptIn):
+        character = get_character(conn, character_id)
+        if character is None:
+            raise HTTPException(404, "Personnage inconnu")
+        now = clock.now().isoformat(timespec="minutes")
+
+        async def call_llm(messages: list[dict]) -> str:
+            collected: list[str] = []
+            try:
+                async for delta in app.state.llm.stream_chat(messages):
+                    collected.append(delta)
+            except LLMError as exc:
+                raise HTTPException(502, f"LLM injoignable : {exc}")
+            return "".join(collected)
+
+        notes = parse_notes(await call_llm(build_research_messages(conn, payload.instruction, now)))
+        proposal = parse_design(
+            await call_llm(build_adapter_messages(conn, character, payload.instruction, notes))
+        )
+        if proposal is None:
+            raise HTTPException(502, "Réponse du LLM illisible")
+        result, error = apply_adaptation(conn, character_id, proposal, now, config.llm_model)
+        if error:
+            conn.commit()
+            raise HTTPException(502, f"Adaptation refusée : {error}")
+        conn.commit()
+        return result
 
     @app.post("/api/sessions")
     async def create_session(payload: SessionIn):
