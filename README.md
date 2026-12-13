@@ -9,6 +9,8 @@ Système de roleplay local avec gestion du temps, des lieux et des personnages, 
 - Graphe de lieux hiérarchique (ville → quartier → bar/bibliothèque → appartement), extensible à la volée.
 - Schedules par personnage (règles récurrentes + exceptions datées), position résolue à tout instant.
 - Journal du monde : faits, interactions entre paires de personnages, mutations — tout horodaté en temps in-world.
+- Notes typées par personnage (état, croyances, buts) : alimentées par l'IA, éditables à la main, injectées dans les prompts.
+- « Son histoire » : le fil chronologique d'un personnage (faits, interactions, déplacements) sur sa fiche.
 - L'IA peut modifier les données du monde (mutations) ; l'utilisateur reste maître du monde.
 - Plusieurs mondes indépendants, chacun avec sa base, ses règles et son horloge.
 
@@ -26,6 +28,9 @@ Feuille de route d'origine : voir [docs/design.md](docs/design.md) et les PR. R�
 | UI 2 | Création assistée de personnage (pipeline LLM en 2 appels) | ✅ |
 | Avatars | Image des personnages par glisser-déposer d'un PNG (listes, fiche, chat) | ✅ |
 | Mondes | Multi-mondes : page dédiée, règles par monde, duplication d'un monde | ✅ |
+| Notes | Notes typées sur les personnages (état / croyance / but) : extraction LLM + CRUD | ✅ |
+| Histoire | Vue « Son histoire » : faits, interactions et déplacements d'un perso | ✅ |
+| Overrides | Exceptions horodatées (heures de début/fin), éditables, calendrier hebdo visuel | ✅ |
 
 ## Installation
 
@@ -60,6 +65,7 @@ start_time = "2087-03-15T08:00"   # date/heure de départ des nouveaux mondes
 minutes_per_message = 2           # avancée du temps par échange (0 = pause par défaut)
 
 [context]
+max_reply_chars = 300             # taille max d'une réplique de personnage
 max_context_tokens = 24576        # limite totale du prompt envoyé au LLM (contexte chargé dans koboldcpp)
 recent_budget_tokens = 16384      # budget max des messages récents (plafonné par max_context_tokens)
 

@@ -64,12 +64,12 @@ Le librarian (extraction de faits) produit non seulement des événements, mais 
 
 | Mutation | Effet | Exemple |
 |---|---|---|
-| `schedule_override` | Exception au schedule récurrent sur une plage de dates | Enlèvement : « du 15 au 22 mars, Mira n'est pas joignable, lieu inconnu » |
+| `schedule_override` | Exception au schedule récurrent sur une plage de dates, plage horaire optionnelle (`start_time`/`end_time`) | Enlèvement : « du 15 au 22 mars, Mira n'est pas joignable, lieu inconnu » ; entretien : « le 16 mars de 14:00 à 15:00, Mira est à la Tour Meridian » |
 | `schedule_add` | Nouvelle règle récurrente | « Mira fait du karaté le mardi 19h » |
 | `schedule_remove` | Retire une règle (par identifiant) | Elle a quitté son travail |
 | `location_move` | Déplace un personnage (clôture l'intervalle courant, en ouvre un nouveau) | Il déménage |
 | `location_create` | Crée un lieu (éventuellement enfant d'un lieu existant) | Préciser l'appartement de Mira |
-| `trait_add` | Ajoute un trait/état temporaire ou durable au personnage | Blessé, méfiant envers X |
+| `trait_add` | Ajoute une note typée au personnage (`note_kind` : state / belief / goal) | Blessé, méfiant envers X, croit que Mira a été enlevée |
 | `relation_update` | Modifie une relation entre deux personnages | Rupture, brouille |
 
 ### Schedule : règles récurrentes + overrides
@@ -77,6 +77,26 @@ Le schedule d'un personnage est une liste de règles récurrentes (jours, plage 
 activité) ; la règle la plus spécifique gagne. Les événements inhabituels ne réécrivent pas les
 règles : ils créent des **overrides datés** qui leur passent devant sur leur plage. La résolution
 à un instant t : overrides actifs d'abord, puis règles récurrentes, puis position courante.
+
+### Overrides horodatés (décision livrée)
+Un override peut porter une plage horaire optionnelle (`start_time`/`end_time`, `HH:MM`) en plus
+de sa plage de dates : un entretien 14:00–15:00 ne bloque plus la journée entière, en dehors du
+créneau l'emploi du temps habituel reprend. Sans heures, l'override couvre des journées entières
+(comportement d'origine). Le mutateur invite le LLM à remplir les heures pour tout événement
+ponctuel (entretien, rendez-vous, apéro) — l'invité reprend sa vie normale avant/après. Les
+bornes horaires des overrides alimentent aussi la découpe des plans dans le skip (`plan_interval`)
+pour des positions exactes.
+
+### Notes typées (décision livrée)
+Ce qu'un personnage porte en tête est stocké dans `character_traits` avec un `kind` :
+- `belief` : ce qu'il croit vrai ou faux — une info apprise, une rumeur ;
+- `goal` : un but, un projet, une intention ;
+- `state` : son état courant (défaut, colonne migrée).
+
+Le librarian (version 2) extrait un bloc `notes` du transcript ; les notes vivent en intervalles
+comme le reste, sont éditables dans la fiche (CRUD complet) et sont injectées dans le prompt du
+chat groupées par kind (« État actuel », « Ce que tu sais et crois », « Tes buts »). La création
+assistée peut pré-remplir des beliefs/goals cohérents avec le monde.
 
 ### Garde-fou : application réversible, revue optionnelle
 Par défaut les mutations validées par le schéma sont appliquées et journalisées (le monde vit).
@@ -120,18 +140,32 @@ L'utilisateur donne les gros traits ; deux appels LLM :
 2. **Création** : enrichi des notes, il produit le JSON complet — description, personnalité,
    domicile (réutilisé si existant, sinon créé avec parent), schedules (lieux existants
    uniquement, couvrant travail + retour domicile), relations (personnages existants uniquement,
-   status court, détail dans la note) et une intro inscrite au journal du monde.
+   status court, détail dans la note), notes belief/goal cohérentes avec le monde et une intro
+   inscrite au journal du monde.
 
 Toute l'application passe par `apply_mutation` : mêmes validations, même journal, rejets tracés.
 Si l'appel de recherche échoue, la création continue sans notes.
 
+Le même moteur est réutilisé pour **adapter un personnage existant** (`POST
+/api/characters/{id}/adapt`, instruction libre : nouveau travail, déménagement, changement de
+rythme…) — mêmes validations, même journal.
+
 ## UI (décisions livrées)
 
-- Panneau gauche toujours visible : horloge + contrôles de temps, onglets Scène / Lieux /
-  Personnages / Journal / Session.
+- Panneau gauche toujours visible : horloge + contrôles de temps, onglets Session / Lieux /
+  Personnages / Journal.
 - Les fiches détaillées vivent dans l'écran principal, pas dans le panneau (trop étroit) :
-  clic sur un personnage → fiche en deux colonnes (infos à gauche, emploi du temps + exceptions à
-  droite), retour au chat par bouton.
+  clic sur un personnage → fiche en deux colonnes (infos + notes + déplacement à gauche, emploi
+  du temps + exceptions + calendrier à droite), retour au chat par bouton.
+- « Son histoire » (décision livrée) : en bas de fiche, un fil chronologique par personnage —
+  faits du journal, interactions, déplacements — avec les trajets masquables (filtre), pour lire
+  la vie d'un perso sans relire le journal global.
+- Calendrier hebdomadaire visuel (décision livrée) : grille lun→dim × 0h→23h au-dessus de la
+  liste des règles, un bloc coloré par règle et par jour (teinte stable par lieu, survol =
+  détail) — présentation seule, non éditable.
+- Édition inline (décision livrée) : règles récurrentes et exceptions s'éditent dans le même
+  formulaire que leur création (bandeau « Modification de l'entrée #id », Annuler,
+  réinitialisation si l'entrée est supprimée) ; idem pour les notes typées.
 - Gestion des mondes : page indépendante (`/worlds.html`), pas une popup — liste, ouverture,
   création, édition des règles de chaque monde, duplication.
 
