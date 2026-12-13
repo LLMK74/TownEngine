@@ -34,9 +34,11 @@ from .prompt import (
 from .schedule import advance_world, iso_minutes
 from .skip import (
     build_global_messages,
+    build_triage_messages,
     build_skip_messages,
     fallback_summary,
     find_copresence,
+    parse_triage_reply,
     parse_global_reply,
     record_global_interactions,
 )
@@ -809,10 +811,21 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             moves = advance_world(conn, t0, t1)
             clock.set(t1)
             meetings = find_copresence(moves)
+            if meetings:
+                yield sse({"type": "status", "text": "Tri des co-présences notables…"})
+                triage_out: list[str] = []
+                try:
+                    async for delta in app.state.llm.stream_chat(
+                        build_triage_messages(conn, meetings, t0, t1)
+                    ):
+                        triage_out.append(delta)
+                except Exception:
+                    pass
+                meetings = parse_triage_reply("".join(triage_out), meetings)
             global_messages = build_global_messages(conn, moves, meetings, t0, t1)
             yield sse({"type": "status", "text": "Simulation du monde en cours…"})
             try:
-                async for delta in app.state.llm.stream_chat(global_messages):
+                async for delta in app.state.llm.stream_chat(global_messages, max_tokens=3072):
                     collected.append(delta)
             except Exception as exc:
                 note = f"{exc}" if isinstance(exc, LLMError) else "erreur inattendue du LLM"

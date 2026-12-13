@@ -1,17 +1,19 @@
-from datetime import datetime
-import json
-import re
 import sqlite3
 from datetime import datetime, timedelta
 
+from .designer import _parse_json_candidates
 from .schedule import describe_plan, iso_minutes
 
 SKIP_SYSTEM = (
     "Tu es le simulateur d'un monde de roleplay. On te donne la période sautée, l'emploi du "
     "temps suivi par chaque personnage et les événements récents. Rédige un court résumé "
     "(3 à 5 phrases, en français, troisième personne) de ce qui s'est passé pendant cette "
-    "période : déplacements, activités, rencontres plausibles. Ne réinvente pas d'événement "
-    "majeur non suggéré par les données."
+    "période. Ne réinvente pas d'événement majeur non suggéré par les données."
+    "Ignore la routine (dormir, journée de travail ordinaire, trajets habituels) : ne mentionne "
+    "que ce qui sort de l'ordinaire — une rupture de rythme, une absence imprévue, un événement "
+    "récent qui a des conséquences, une rencontre entre personnes qui ne se croisent jamais, "
+    "ou quelque chose de bien ou de mal qui arrive à un personnage. "
+    "Si tout s'est déroulé normalement, dis-le en une phrase au lieu d'énumérer les vies tranquillement."
 )
 
 
@@ -48,10 +50,108 @@ def build_skip_messages(conn, moves: dict[int, list[list]], t0: datetime, t1: da
 
 
 def fallback_summary(conn, moves: dict[int, list[list]]) -> str:
+    names = {
+        row["id"]: row["name"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
     parts: list[str] = []
     for character_id, plan in moves.items():
-        parts.extend(describe_plan(conn, "", plan))
-    return ". ".join(part.split(" : ", 1)[-1] for part in parts) if parts else "Rien de notable."
+        stops: list[list] = []
+        for start, end, location, _activity, _kind in plan:
+            if location is None:
+                where = "reste où il était"
+            else:
+                row = conn.execute("SELECT name FROM locations WHERE id = ?", (location,)).fetchone()
+                where = row["name"] if row else "lieu inconnu"
+            if stops and stops[-1][0] == where:
+                stops[-1][2] = end
+            else:
+                stops.append([where, start, end])
+        if not stops:
+            continue
+        label = names.get(character_id, f"#{character_id}")
+        slots = ", ".join(f"{w} ({s.strftime('%H:%M')}–{e.strftime('%H:%M')})" for w, s, e in stops)
+        parts.append(f"{label} : {slots}")
+    return ". ".join(parts) if parts else "Rien de notable."
+
+
+TRIAGE_SYSTEM = """Tu es le trieur d'un monde de roleplay. On te donne la liste des co-présences
+détectées pendant une période sautée (personnages au même lieu au même moment) et les événements
+récents. Sélectionne AU PLUS 12 co-présences notables, les plus importantes d'abord. Une co-présence
+est notable si : les personnages ne se fréquentent pas habituellement, l'un des deux voit ou apprend
+quelque chose de nouveau, quelque chose de bien ou de mal arrive à un personnage (bonne nouvelle,
+accident, danger, dispute…), ou un événement récent a des conséquences ici. Le travail ordinaire
+côte à côte et le sommeil partagé ne sont PAS notables.
+Réponds UNIQUEMENT avec le JSON strict : {"notable": [0, 2, …]} (index dans la liste fournie)."""
+
+
+def build_triage_messages(
+    conn: sqlite3.Connection,
+    meetings: list[dict],
+    t0: datetime,
+    t1: datetime,
+) -> list[dict]:
+    names = {
+        row["id"]: row["name"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    locations = {
+        row["id"]: row["name"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+    lines = [f"Période : {iso_minutes(t0)} → {iso_minutes(t1)}", "", "Co-présences détectées :"]
+    for index, meeting in enumerate(meetings):
+        a, b = meeting["characters"]
+        lines.append(
+            f"{index}. {names.get(a, a)} et {names.get(b, b)} à "
+            f"{locations.get(meeting['location_id'], 'lieu inconnu')} "
+            f"de {meeting['start'].strftime('%H:%M')} à {meeting['end'].strftime('%H:%M')}"
+        )
+    events = recent_events(conn, t0, t1)
+    if events:
+        lines.append("")
+        lines.append("Événements récents :")
+        lines.extend(events)
+    return [
+        {"role": "system", "content": TRIAGE_SYSTEM},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def parse_triage_reply(text: str, meetings: list[dict]) -> list[dict]:
+    data = _parse_json_candidates(text)
+    if data is None:
+        return meetings
+    picked = data.get("notable")
+    if not isinstance(picked, list):
+        return meetings
+    selected: list[dict] = []
+    seen: set[int] = set()
+    for value in picked:
+        if not isinstance(value, int) or not 0 <= value < len(meetings) or value in seen:
+            continue
+        seen.add(value)
+        selected.append(meetings[value])
+    return selected
+
+
+def character_context(conn: sqlite3.Connection, character_ids: set[int]) -> list[str]:
+    names = {
+        row["id"]: row["name"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    lines: list[str] = []
+    for character_id in sorted(character_ids):
+        parts = [names.get(character_id, f"#{character_id}")]
+        traits = conn.execute(
+            "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+            "ORDER BY id",
+            (character_id,),
+        ).fetchall()
+        if traits:
+            parts.append("traits : " + ", ".join(row["trait"] for row in traits))
+        lines.append("- " + " — ".join(parts))
+    return lines
 
 
 GLOBAL_SYSTEM = """Tu es le narrateur d'un monde de roleplay. On te donne la période simulée,
@@ -59,8 +159,15 @@ les déplacements de chaque personnage et les co-présences détectées (personn
 même moment). Réponds en JSON strict :
 {"resume": "3 à 5 phrases en français, troisième personne, racontant la période pour le monde entier",
  "interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu", "summary": "ce qui s'est dit ou s'est passé", "importance": 1}]}
-Règles : une interaction par co-présence notable, résumé factuel et plausible (discussions,
-conversations d'usage, ambiance), importance 1 anodin à 3 majeur. N'invente pas de déplacement.
+Règles : une interaction seulement si la co-présence a quelque chose de notable. Une rencontre
+est notable si : les deux personnes ne se fréquentent pas habituellement, quelque chose d'inhabituel
+ou d'important s'est dit ou s'est passé, l'un des deux voit ou apprend quelque chose de nouveau,
+un événement récent du journal a des conséquences ici, ou si quelque chose de bien ou de mal arrive
+à l'un des personnages (bonne nouvelle, accident, danger, gain, dispute, aide apportée…).
+Deux collègues qui travaillent côte à côte toute la journée ou deux personnes qui dorment au même
+endroit ne sont PAS notables. N'invente pas de déplacement.
+Sois concis : "resume" en 3 à 5 phrases, chaque "summary" en une à deux phrases. Si les
+co-présences sont nombreuses, ne garde que les 12 plus notables (priorité aux importance 2-3).
 Réponds UNIQUEMENT avec le JSON."""
 
 
@@ -128,6 +235,12 @@ def build_global_messages(
                 f"{locations.get(meeting['location_id'], 'lieu inconnu')} "
                 f"de {meeting['start'].strftime('%H:%M')} à {meeting['end'].strftime('%H:%M')}"
             )
+        involved = {cid for meeting in meetings for cid in meeting["characters"]}
+        context = character_context(conn, involved)
+        if context:
+            lines.append("")
+            lines.append("Contexte des personnages impliqués :")
+            lines.extend(context)
     events = recent_events(conn, t0, t1)
     if events:
         lines.append("")
@@ -140,14 +253,8 @@ def build_global_messages(
 
 
 def parse_global_reply(text: str) -> tuple[str, list[dict]]:
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if not match:
-        return "", []
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return "", []
-    if not isinstance(data, dict):
+    data = _parse_json_candidates(text)
+    if data is None:
         return "", []
     resume = str(data.get("resume") or "").strip()
     entries = [entry for entry in data.get("interactions", []) if isinstance(entry, dict)]
