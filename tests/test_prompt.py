@@ -43,6 +43,21 @@ def test_system_prompt_contains_character_and_rules(tmp_path):
     assert "samedi 15 mars 2087, 20:30" in prompt
 
 
+def test_system_prompt_reply_style_and_limit(tmp_path):
+    conn = make_world(tmp_path)
+    character = conn.execute("SELECT * FROM characters").fetchone()
+    prompt = build_system_prompt(
+        conn,
+        character,
+        datetime.fromisoformat("2087-03-15T20:30"),
+        "",
+        max_reply_chars=250,
+    )
+    assert "au plus 250 caractères" in prompt
+    assert "Fais avancer la scène avec du dialogue" in prompt
+    assert "*italiques*" in prompt
+
+
 def test_build_llm_messages_respects_budget(tmp_path):
     conn = make_world(tmp_path)
     session = conn.execute("INSERT INTO sessions (character_id) VALUES (1)").lastrowid
