@@ -128,8 +128,6 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 
 ## Limitations connues et pistes
 
-- `schedule_summary` filtre les overrides avec `datetime.now()` (temps réel) au lieu du temps
-  in-world — incohérence mineure d'affichage.
 - Suppression des overrides via l'UI : présent dans la fiche personnage (bouton ✕) ; à surveiller
   lors des futures refontes.
 - Sortie LLM non contrainte : grammaire GBNF / `json_schema` de koboldcpp envisagée (voir

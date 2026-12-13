@@ -153,7 +153,7 @@ def format_days(days: str) -> str:
     return ", ".join(DAY_NAMES[n] for n in numbers if n in DAY_NAMES)
 
 
-def schedule_summary(conn: sqlite3.Connection, character_id: int) -> str:
+def schedule_summary(conn: sqlite3.Connection, character_id: int, now: datetime) -> str:
     rules = conn.execute(
         "SELECT s.*, l.name AS location_name FROM schedules s "
         "LEFT JOIN locations l ON l.id = s.location_id WHERE s.character_id = ? ORDER BY s.id",
@@ -170,7 +170,7 @@ def schedule_summary(conn: sqlite3.Connection, character_id: int) -> str:
         lines.append(line)
     overrides = conn.execute(
         "SELECT * FROM schedule_overrides WHERE character_id = ? AND date_end >= ? ORDER BY date_start",
-        (character_id, datetime.now().strftime("%Y-%m-%d")),
+        (character_id, now.strftime("%Y-%m-%d")),
     ).fetchall()
     for override in overrides:
         slot = (

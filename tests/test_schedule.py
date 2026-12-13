@@ -8,6 +8,7 @@ from app.schedule import (
     open_position,
     plan_interval,
     resolve_at,
+    schedule_summary,
 )
 
 
@@ -45,6 +46,29 @@ def test_resolve_at_matches_weekday_and_hours(tmp_path):
     assert resolve_at(conn, mira, datetime.fromisoformat("2087-03-16T10:30")) == (office, "travaille", "schedule")
     assert resolve_at(conn, mira, datetime.fromisoformat("2087-03-16T08:00")) == (None, None, "position")
     assert resolve_at(conn, mira, datetime.fromisoformat("2087-03-16T20:00")) == (None, None, "position")
+
+
+def test_schedule_summary_filters_overrides_with_world_time(tmp_path):
+    conn, mira, bar, office = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO schedules (character_id, days, start_time, end_time, location_id) "
+        "VALUES (?, '1,2,3,4,5,6,7', '09:00', '17:00', ?)",
+        (mira, office),
+    )
+    conn.execute(
+        "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, reason) "
+        "VALUES (?, '2087-03-10', '2087-03-12', ?, 'malade')",
+        (mira, bar),
+    )
+    conn.execute(
+        "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, reason) "
+        "VALUES (?, '2087-03-18', '2087-03-19', ?, 'voyage')",
+        (mira, bar),
+    )
+    conn.commit()
+    summary = schedule_summary(conn, mira, datetime.fromisoformat("2087-03-16T08:00"))
+    assert "voyage" in summary
+    assert "malade" not in summary
 
 
 def test_override_wins_over_schedule(tmp_path):
