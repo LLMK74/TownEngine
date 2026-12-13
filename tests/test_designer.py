@@ -295,3 +295,54 @@ def test_adapt_endpoint_updates_character(tmp_path):
     assert character["description"] == "Serveuse devenue analyste"
     schedules = client.get(f"/api/characters/{mira}/schedules").json()
     assert schedules["schedules"][0]["location_id"] == tower
+
+
+def test_parse_design_repairs_truncated_json():
+    truncated = (
+        '```json\n{"name": "Jason", "description": "Un homme d\'une quarantaine d\'années",\n'
+        '"schedules": [{"days": "1,2,3,4,5", "start_time": "08:00", "end_time": "12:00", '
+        '"location": "Université", "activity": "Cours et'
+    )
+    proposal = parse_design(truncated)
+    assert proposal is not None
+    assert proposal["name"] == "Jason"
+    assert proposal["schedules"][0]["location"] == "Université"
+
+
+def test_parse_design_still_rejects_garbage():
+    assert parse_design("pas du json du tout") is None
+
+
+def test_apply_design_home_with_parenthetical_name(tmp_path):
+    conn, tom, bar, tower, city = make_world(tmp_path)
+    proposal = {
+        "name": "Jason",
+        "description": "Haut placé",
+        "personality": "manipulateur",
+        "home": {"name": "Appartement de Jason (Université)", "parent": "Quartier des Lilas"},
+        "schedules": [],
+        "relations": [],
+    }
+    created, error = apply_design(conn, proposal, "2087-03-22T08:00", "local")
+    assert error is None
+    assert created["home"] == "Appartement de Jason (Université)"
+
+
+def test_apply_design_home_matches_existing_with_parenthetical_suffix(tmp_path):
+    conn, tom, bar, tower, city = make_world(tmp_path)
+    conn.execute("INSERT INTO locations (name, parent_id) VALUES ('Appartement de Jason', ?)", (city,))
+    conn.commit()
+    proposal = {
+        "name": "Jason",
+        "description": "Haut placé",
+        "personality": "manipulateur",
+        "home": {"name": "Appartement de Jason (Université)"},
+        "schedules": [],
+        "relations": [],
+    }
+    created, error = apply_design(conn, proposal, "2087-03-22T08:00", "local")
+    assert error is None
+    home = conn.execute(
+        "SELECT COUNT(*) AS n FROM locations WHERE name LIKE 'Appartement de Jason%'"
+    ).fetchone()
+    assert home["n"] == 1
