@@ -1,7 +1,7 @@
 # Architecture TownEngine — référence
 
-État livré après M5 + UI + mondes multiples. Ce document sert de carte pour faire évoluer chaque
-brique indépendamment.
+État livré après M5 + UI + mondes multiples + notes typées + overrides horodatés. Ce document sert
+de carte pour faire évoluer chaque brique indépendamment.
 
 ## Vue d'ensemble
 
@@ -18,11 +18,12 @@ FastAPI (app/main.py, create_app(config, llm))
 ├── app/clock.py      horloge in-world (world_state)
 ├── app/db.py         schéma + migrations automatiques
 ├── app/prompt.py     construction des prompts de chat
+├── app/memory.py     retrieval des souvenirs (pertinence)
 ├── app/schedule.py   résolution de position, avancée du temps
 ├── app/skip.py       skips local et global
-├── app/librarian.py  extraction d'interactions/événements/mutations
+├── app/librarian.py  extraction d'interactions/événements/notes/mutations
 ├── app/mutator.py    application des mutations
-├── app/designer.py   création assistée de personnage
+├── app/designer.py   création et adaptation assistées de personnage
 ├── app/worlds.py     registre des mondes (data/worlds.json)
 └── app/kobold.py     client LLM (SSE)
 ```
@@ -38,14 +39,14 @@ Toutes les dates/heures sont en temps in-world, format `YYYY-MM-DDTHH:MM` (minut
 | `locations` | graphe de lieux (`parent_id`, hiérarchie illimitée) |
 | `characters` | personnages (`description`, `personality`, `home_location_id`, `current_location_id`, `is_user` — un seul persona, `avatar`/`avatar_mime` — image du personnage) |
 | `schedules` | règles récurrentes (`days` = « 1,2,3 » avec 1=lundi, `start_time`/`end_time`, `location_id`, `activity`) |
-| `schedule_overrides` | exceptions datées (`date_start`/`date_end`, lieu, motif) — passent devant les règles |
+| `schedule_overrides` | exceptions datées (`date_start`/`date_end`, lieu, motif, `start_time`/`end_time` **optionnels** = plage horaire) — passent devant les règles |
 | `location_history` | positions en intervalles `[start_time, end_time]` (`end_time` NULL = en cours ; invariant : une ligne ouverte par perso) |
-| `sessions` | sessions de jeu (`location_id` = lieu de scène, immuable) |
+| `sessions` | sessions de jeu (`location_id` = lieu de scène, immuable ; `last_extracted_id` pour l'extraction incrémentale) |
 | `session_characters` | participants d'une session (multi-persos, `position`) |
 | `messages` | transcript immuable (`role` user/assistant/narrator, `character_id` pour les répliques NPC) |
-| `events` | journal du monde (`kind` : fact / mutation / skip / skip_global) |
+| `events` | journal du monde (`kind` : fact / mutation / skip / skip_global, `importance`, provenance) |
 | `interactions` | échanges entre paires de personnages, horodatés (produits par le librarian) |
-| `character_traits` | traits/états en intervalles de validité |
+| `character_traits` | notes typées en intervalles de validité (`trait`, `kind` : state / belief / goal, défaut `state`) |
 | `relations` | relation entre deux personnages en intervalles (`status`, `note`) |
 | `mutations` | log des mutations appliquées ou rejetées (`applied`, raison, `source_message_start/end`, `model`, `mutator_version`) |
 
@@ -57,16 +58,17 @@ existantes). Toute nouvelle colonne doit passer par `MIGRATION_COLUMNS`.
 
 | Module | Version | Appels LLM | Rôle |
 |---|---|---|---|
-| `librarian.py` | `LIBRARIAN_VERSION` | 1 (dans le stream des skips, avec events `status`) | extrait du transcript : interactions, événements, mutations candidates ; contexte = lieux, schedules avec ids `[id]`, faits récents, **jours à venir** |
-| `mutator.py` | `MUTATOR_VERSION` | 1 (`/api/mutate`) | applique 7 types de mutations validés ; contexte narratif (faits récents, positions) + doctrine TEMPORAIRE (override) vs DÉFINITIF (remove) ; rejets tracés (`record_rejected`) |
-| `designer.py` | `DESIGNER_VERSION` | 2 (recherche puis création) | complète un personnage depuis des gros traits : description, personnalité, intro au journal, domicile (créé si besoin), schedules, relations ; réutilise `apply_mutation` |
+| `librarian.py` | `LIBRARIAN_VERSION` = 2 | 1 (dans le stream des skips, avec events `status`) | extrait du transcript : interactions, événements, notes typées (bloc `notes` : belief / goal / state → `character_traits`), mutations candidates ; contexte = lieux, schedules avec ids `[id]`, faits récents, **jours à venir** |
+| `mutator.py` | `MUTATOR_VERSION` = 1 | 1 (`/api/mutate`) | applique 7 types de mutations validés (voir design.md) ; `schedule_override` accepte des heures ; `trait_add` porte un `note_kind` ; contexte narratif (faits récents, positions) + doctrine TEMPORAIRE (override) vs DÉFINITIF (remove) ; rejets tracés (`record_rejected`) |
+| `designer.py` | `DESIGNER_VERSION` = 1 | 2 (recherche puis création) | complète un personnage depuis des gros traits : description, personnalité, intro au journal, domicile (créé si besoin), schedules, relations, notes belief/goal ; réutilise `apply_mutation`. `POST /api/characters/{id}/adapt` réutilise le même moteur pour adapter un personnage existant |
 | `skip.py` | — | 1 par skip | résumés local/global + détection de co-présences (seuil 15 min) |
-| `prompt.py` | — | — | prompt système par personnage : traits, relations, situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final) |
+| `prompt.py` | — | — | prompt système par personnage : traits groupés par kind, relations, emploi du temps (temps in-world), situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final) ; budget de contexte (`max_context_tokens`, `recent_budget_tokens`) |
 
 Robustesse commune : JSON tolérant (regex `\{.*\}`), fallback déterministe, mutations invalides
 **tracées** (journal + réponse `rejected` avec raison), jamais d'exception silencieuse.
 
-Résolution de position à un instant t : override actif > règle récurrente > domicile > sur place.
+Résolution de position à un instant t (`resolve_at`) : override actif (dans son créneau horaire
+s'il en porte un) > règle récurrente > domicile > sur place.
 
 ## API
 
@@ -75,11 +77,18 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 | `GET /api/state` | horloge, monde courant, personnages (positions + noms de lieux + `has_avatar`) |
 | `POST /api/characters` | création manuelle (perso ou persona, `is_user` exclusif) |
 | `POST /api/characters/generate` | création assistée (2 appels LLM) |
-| `GET/POST/DELETE /api/characters/{id}/avatar` | image du personnage : lecture / upload brut (PNG, JPEG, WebP — 5 Mo max) / suppression |
-| `GET/POST /api/locations` | liste arborescente / création |
-| `GET/POST /api/characters/{id}/schedules` · `DELETE /api/schedules/{id}` | règles récurrentes |
-| `POST /api/characters/{id}/overrides` · `DELETE /api/overrides/{id}` | exceptions datées |
+| `POST /api/characters/{id}/adapt` | adaptation assistée d'un personnage existant (instruction libre) |
+| `POST /api/characters/{id}/move` | déplacement manuel (clôture l'intervalle en cours) |
+| `GET/POST /api/characters/{id}/traits` · `PUT/DELETE /api/traits/{id}` | notes typées (`kind` state/belief/goal) |
+| `GET /api/characters/{id}/history` | « Son histoire » : events + interactions + déplacements du perso |
+| `GET/POST/DELETE /api/characters/{id}/avatar` | image du personnage (PNG, JPEG, WebP — 5 Mo max) |
+| `DELETE /api/characters/{id}` | suppression du personnage |
+| `GET/POST /api/locations` · `DELETE /api/locations/{id}` | lieux |
+| `GET/POST /api/characters/{id}/schedules` · `PUT/DELETE /api/schedules/{id}` | règles récurrentes |
+| `GET /api/characters/{id}/relations` | relations actives |
+| `POST /api/characters/{id}/overrides` · `PUT/DELETE /api/overrides/{id}` | exceptions datées (heures optionnelles) |
 | `POST /api/sessions` | ouverture multi-persos + lieu de scène |
+| `POST /api/sessions/{id}/transition` | termine la scène (extraction optionnelle) et ouvre la suivante (lieu + participants) |
 | `GET /api/sessions/{id}` · `/characters` (GET/POST/DELETE) · `/messages` | session |
 | `POST /api/chat` | tour de jeu (SSE : `char_start`/`delta`/`done`/`error`, `advance_minutes`) |
 | `POST /api/skip/local` · `/api/skip/global` | simulation temporelle (SSE avec `status` par phase, librarian dans le stream) |
@@ -93,16 +102,24 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 
 ## Frontend
 
-- `index.html` + `app.js` : panneau gauche (horloge, contrôles de temps, skip, onglets Scène /
-  Lieux / Personnages / Journal / Session) + zone principale (chat, ou fiche personnage en deux
-  colonnes ouverte au clic sur un nom). Couleurs de présence : vert = même lieu que la scène,
-  orange = lieu parent direct. Journal : entrées cliquables → popup de mutation pré-remplie.
-- Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) pour
-  lui assigner une image ; avatar affiché dans les listes, la fiche et les messages du chat
-  (initiale en placeholder si pas d'image), bouton « Retirer l'image » dans la fiche.
+- `index.html` + `app.js` : panneau gauche (horloge, contrôles de temps, skip, onglets Session /
+  Lieux / Personnages / Journal) + zone principale (chat, ou fiche personnage en deux colonnes
+  ouverte au clic sur un nom). Couleurs de présence : vert = même lieu que la scène, orange = lieu
+  parent direct.
+- Fiche personnage : description/personnalité éditables, relations, **notes typées** (état /
+  croyance / but) avec CRUD, déplacement manuel, emploi du temps éditable (règles + exceptions,
+  bandeau « Modification de l'entrée #id », réinitialisation si suppression), **calendrier
+  hebdomadaire visuel** (présentation seule, non éditable), **« Son histoire »** (events +
+  interactions + déplacements, trajets masquables), actions persona / IA / mutation / suppression.
+- Journal : entrées cliquables → popup de mutation multiligne pré-remplie.
+- Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
+  avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
+  bouton « Retirer l'image » dans la fiche.
+- Transition de scène : menu « Terminer la scène » (avec extraction / sans extraction / se
+  déplacer → modale lieu + participants).
 - `worlds.html` + `worlds.js` : page indépendante de gestion des mondes (ouvrir, créer, éditer les
   règles de n'importe quel monde, dupliquer).
-- `style.css` partagé. Cache-busting `?v=N` sur les assets (incrementer à chaque modif d'asset).
+- `style.css` partagé. Cache-busting `?v=N` sur les assets (incrémenter à chaque modif d'asset).
 - Sessions : `localStorage` (`townengine_session` + `townengine_world`) ; une session d'un autre
   monde n'est jamais restaurée par erreur.
 
@@ -122,8 +139,9 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 
 - Pas de commentaires dans le code ; UI et messages en français.
 - Routes async, SSE via `sse(payload)`, factory `create_app(config, llm)` pour les tests.
-- Tests : `pytest` (83), un fichier par domaine (`test_m4.py`, `test_m5.py`, `test_designer.py`,
-  `test_worlds.py`…). LLM simulé par des stubs `stream_chat`.
+- Tests : `pytest` (129), un fichier par domaine (`test_m4.py`, `test_m5.py`, `test_notes.py`,
+  `test_override_time.py`, `test_designer.py`, `test_worlds.py`…). LLM simulé par des stubs
+  `stream_chat`.
 - Livraison : branches `vibe/<slug>-cb98a0` + PR draft ; le merge se fait côté utilisateur.
 
 ## Limitations connues et pistes
@@ -133,5 +151,6 @@ Résolution de position à un instant t : override actif > règle récurrente > 
 - Sortie LLM non contrainte : grammaire GBNF / `json_schema` de koboldcpp envisagée (voir
   design.md) pour rendre le JSON garanti.
 - Mode « revue » des mutations (validation manuelle avant application) : conçu, non implémenté.
+- Calendrier hebdomadaire : présentation seule, non éditable.
 - Règles du monde : texte unique par monde ; pas de sections structurées.
 - `minutes_per_message` : heuristique de confort, ne rien construire dessus.
