@@ -276,6 +276,8 @@ def apply_mutation(
             return False, "start_time attendu au format HH:MM"
         if end_time and not HHMM_RE.match(end_time):
             return False, "end_time attendu au format HH:MM"
+        if (start_time is None) != (end_time is None):
+            return False, "start_time et end_time doivent être fournis ensemble"
         conn.execute(
             "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason, start_time, end_time) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

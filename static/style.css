@@ -611,3 +611,10 @@ textarea, input, select, button {
   text-overflow: ellipsis;
   z-index: 1;
 }
+
+.cal-override {
+  border-style: dashed;
+  font-style: italic;
+  z-index: 2;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .15);
+}

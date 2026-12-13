@@ -863,6 +863,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     async def create_override(character_id: int, payload: OverrideIn):
         if get_character(conn, character_id) is None:
             raise HTTPException(404, "Personnage inconnu")
+        if (payload.start_time is None) != (payload.end_time is None):
+            raise HTTPException(422, "start_time et end_time doivent être fournis ensemble")
         check_location(payload.location_id)
         cursor = conn.execute(
             "INSERT INTO schedule_overrides (character_id, date_start, date_end, location_id, activity, reason, start_time, end_time) "
@@ -890,6 +892,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(404, "Exception inconnue")
         if payload.date_end < payload.date_start:
             raise HTTPException(422, "date_end avant date_start")
+        if (payload.start_time is None) != (payload.end_time is None):
+            raise HTTPException(422, "start_time et end_time doivent être fournis ensemble")
         if payload.location_id is not None:
             check_location(payload.location_id)
         conn.execute(

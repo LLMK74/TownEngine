@@ -777,24 +777,32 @@ async function loadSchedules() {
     li.append(edit, del);
     list.appendChild(li);
   }
-  renderCalendar(data.schedules);
+  renderCalendar(data.schedules, data.overrides);
 }
 
 function locationHue(locId) {
   return ((locId ?? 0) * 137 + 25) % 360;
 }
 
-function renderCalendar(schedules) {
+function renderCalendar(schedules, overrides) {
   const cal = $("calendar-view");
   cal.innerHTML = "";
+  const base = worldTime ? new Date(worldTime) : new Date();
+  const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() - ((base.getDay() + 6) % 7));
+  const weekDays = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    weekDays.push(d);
+  }
   const days = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
   const corner = document.createElement("span");
   corner.className = "cal-head";
   cal.appendChild(corner);
-  for (const day of days) {
+  for (let i = 0; i < 7; i++) {
     const head = document.createElement("span");
     head.className = "cal-head";
-    head.textContent = day;
+    head.textContent = `${days[i]} ${weekDays[i].getDate()}`;
     cal.appendChild(head);
   }
   for (let hour = 0; hour < 24; hour++) {
@@ -829,6 +837,34 @@ function renderCalendar(schedules) {
       cal.appendChild(block);
     }
   }
+  for (const ov of overrides || []) {
+    const from = new Date(`${ov.date_start}T00:00`);
+    const to = new Date(`${ov.date_end}T00:00`);
+    if (isNaN(from) || isNaN(to)) continue;
+    const loc = locations.find((l) => l.id === ov.location_id);
+    const hue = locationHue(ov.location_id);
+    const hasHours = Boolean(ov.start_time && ov.end_time);
+    const startHour = hasHours ? timeToHours(ov.start_time) : 0;
+    const endHour = hasHours ? timeToHours(ov.end_time) : 24;
+    if (endHour <= startHour) continue;
+    for (let i = 0; i < 7; i++) {
+      if (weekDays[i] < from || weekDays[i] > to) continue;
+      const block = document.createElement("div");
+      block.className = "cal-block cal-override";
+      block.style.gridColumn = String(i + 2);
+      block.style.gridRow = `${Math.floor(startHour) + 2} / ${Math.floor(endHour) + 2}`;
+      block.style.background = `hsla(${hue}, 55%, 45%, .45)`;
+      block.style.borderColor = `hsla(${hue}, 55%, 60%, .9)`;
+      block.textContent = ov.reason || ov.activity || loc?.name || "exception";
+      block.title = `Exception du ${ov.date_start} au ${ov.date_end}${hasHours ? ` ${ov.start_time}–${ov.end_time}` : ""} : ${loc?.name || "—"}${ov.activity ? ` (${ov.activity})` : ""}${ov.reason ? ` — ${ov.reason}` : ""}`;
+      cal.appendChild(block);
+    }
+  }
+  const sunday = weekDays[6];
+  const sameMonth = monday.getMonth() === sunday.getMonth() && monday.getFullYear() === sunday.getFullYear();
+  const startLabel = sameMonth ? `${monday.getDate()}` : `${monday.getDate()} ${FR_MONTHS[monday.getMonth()]}`;
+  $("schedule-title").textContent =
+    `Emploi du temps — semaine du ${startLabel} au ${sunday.getDate()} ${FR_MONTHS[sunday.getMonth()]} ${sunday.getFullYear()}`;
 }
 
 function timeToHours(value) {

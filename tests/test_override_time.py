@@ -117,6 +117,23 @@ def test_mutator_schedule_override_with_hours(tmp_path):
         "local",
     )
     assert not ok and "HH:MM" in info
+    ok, info = apply_mutation(
+        conn,
+        {
+            "kind": "schedule_override",
+            "character": "Mira",
+            "date_start": "2087-03-16",
+            "date_end": "2087-03-16",
+            "start_time": "14:00",
+        },
+        {"mira": mira},
+        {},
+        "2087-03-16T10:00",
+        None,
+        None,
+        "local",
+    )
+    assert not ok and "ensemble" in info
 
 
 def test_override_api_create_edit_delete(tmp_path):
@@ -145,6 +162,14 @@ def test_override_api_create_edit_delete(tmp_path):
     assert client.put(
         f"/api/overrides/{override_id}",
         json={"date_start": "2087-03-17", "date_end": "2087-03-16"},
+    ).status_code == 422
+    assert client.post(
+        f"/api/characters/{mira}/overrides",
+        json={"date_start": "2087-03-16", "date_end": "2087-03-16", "start_time": "14:00"},
+    ).status_code == 422
+    assert client.put(
+        f"/api/overrides/{override_id}",
+        json={"date_start": "2087-03-16", "date_end": "2087-03-16", "end_time": "15:00"},
     ).status_code == 422
     assert client.delete(f"/api/overrides/{override_id}").status_code == 200
     assert client.get(f"/api/characters/{mira}/schedules").json()["overrides"] == []
