@@ -8,8 +8,10 @@ from app.config import Config
 from app.main import create_app
 from app.skip import (
     build_triage_messages,
+    character_context,
     fallback_summary,
     find_copresence,
+    pairwise_relations,
     parse_global_reply,
     parse_triage_reply,
 )
@@ -114,6 +116,7 @@ def test_build_triage_messages_lists_indexed_meetings():
     conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT)")
     conn.execute("CREATE TABLE locations (id INTEGER PRIMARY KEY, name TEXT)")
     conn.execute("CREATE TABLE events (id INTEGER PRIMARY KEY, timestamp_world TEXT, time_end TEXT, superseded_by TEXT, character_ids TEXT, summary TEXT)")
+    conn.execute("CREATE TABLE relations (id INTEGER PRIMARY KEY, character_a INTEGER, character_b INTEGER, status TEXT, start_time TEXT, end_time TEXT, note TEXT DEFAULT '')")
     conn.execute("INSERT INTO characters VALUES (1, 'Mira')")
     conn.execute("INSERT INTO characters VALUES (2, 'Victor')")
     conn.execute("INSERT INTO locations VALUES (3, 'Bar Le Zinc')")
@@ -127,6 +130,36 @@ def test_build_triage_messages_lists_indexed_meetings():
     ]
     messages = build_triage_messages(conn, meetings, dt(2087, 3, 19, 8, 0), dt(2087, 3, 19, 23, 0))
     assert "0. Mira et Victor à Bar Le Zinc de 16:00 à 18:00" in messages[1]["content"]
+
+
+def test_character_context_includes_description_and_traits():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT, description TEXT)")
+    conn.execute("CREATE TABLE character_traits (id INTEGER PRIMARY KEY, character_id INTEGER, trait TEXT, start_time TEXT, end_time TEXT)")
+    conn.execute("INSERT INTO characters VALUES (1, 'Jason', 'Étudiant à l''université, fils de GoodVibes Inc.')")
+    conn.execute("INSERT INTO characters VALUES (2, 'Jay', NULL)")
+    conn.execute("INSERT INTO character_traits VALUES (1, 1, 'curieux', '2087-04-07T08:00', NULL)")
+
+    lines = character_context(conn, {1, 2})
+    assert lines[0] == "- Jason — Étudiant à l'université, fils de GoodVibes Inc. — traits : curieux"
+    assert lines[1] == "- Jay"
+
+
+def test_pairwise_relations_lists_known_pairs_only():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("CREATE TABLE relations (id INTEGER PRIMARY KEY, character_a INTEGER, character_b INTEGER, status TEXT, start_time TEXT, end_time TEXT, note TEXT DEFAULT '')")
+    conn.execute("INSERT INTO characters VALUES (1, 'Jason')")
+    conn.execute("INSERT INTO characters VALUES (2, 'Jay')")
+    conn.execute("INSERT INTO characters VALUES (3, 'Mira')")
+    conn.execute("INSERT INTO relations VALUES (1, 1, 2, 'professeur de Jason', '2087-04-01T08:00', NULL, '')")
+    conn.execute("INSERT INTO relations VALUES (2, 3, 1, 'connaissance', '2087-04-01T08:00', '2087-04-05T08:00', '')")
+
+    assert pairwise_relations(conn, {1, 2}) == ["- Jason — Jay : professeur de Jason"]
+    assert pairwise_relations(conn, {1, 3}) == []
+    assert pairwise_relations(conn, {1}) == []
 
 
 def test_parse_global_reply_repairs_truncated_json():
