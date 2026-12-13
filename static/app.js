@@ -180,8 +180,10 @@ function enableAvatarDrop(el, getCharacterId, onAssigned) {
   });
 }
 
-function locationTone(locId) {
-  const refId = sessionId ? sceneLocationId : Number($("session-location")?.value) || null;
+function locationTone(locId, refOverride) {
+  const refId = refOverride !== undefined
+    ? refOverride
+    : sessionId ? sceneLocationId : Number($("session-location")?.value) || null;
   if (refId == null || locId == null) return "";
   if (locId === refId) return "here";
   const ref = locations.find((l) => l.id === refId);
@@ -956,15 +958,31 @@ $("end-scene-move-btn").addEventListener("click", async () => {
     select.appendChild(opt);
   }
   select.value = sceneLocationId ?? "";
+  addCharactersAt(select.value ? Number(select.value) : null);
   renderMoveScenePicker();
   $("move-scene-note").value = "";
   $("move-scene-status").textContent = "";
   $("move-scene-modal").classList.remove("hidden");
 });
 
+$("move-scene-location").addEventListener("change", (event) => {
+  addCharactersAt(event.target.value ? Number(event.target.value) : null);
+  renderMoveScenePicker();
+});
+
+function addCharactersAt(locationId) {
+  if (!locationId) return;
+  for (const c of worldCharacters) {
+    if (c.current_location_id === locationId) moveSceneSelection.add(c.id);
+  }
+}
+
 function renderMoveScenePicker() {
   const list = $("move-scene-characters");
   list.innerHTML = "";
+  const destination = $("move-scene-location").value
+    ? Number($("move-scene-location").value)
+    : null;
   for (const c of worldCharacters) {
     const li = document.createElement("li");
     li.className = "character-item";
@@ -973,7 +991,7 @@ function renderMoveScenePicker() {
     left.className = "character-main";
     left.append(makeAvatar(c));
     const name = document.createElement("span");
-    const tone = locationTone(c.current_location_id);
+    const tone = locationTone(c.current_location_id, destination);
     if (tone) name.classList.add(tone);
     name.textContent = c.is_user ? `${c.name} (toi)` : c.name;
     left.appendChild(name);
