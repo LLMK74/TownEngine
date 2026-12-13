@@ -136,13 +136,13 @@ def test_character_context_includes_description_and_traits():
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT, description TEXT)")
-    conn.execute("CREATE TABLE character_traits (id INTEGER PRIMARY KEY, character_id INTEGER, trait TEXT, start_time TEXT, end_time TEXT)")
+    conn.execute("CREATE TABLE character_traits (id INTEGER PRIMARY KEY, character_id INTEGER, trait TEXT, kind TEXT DEFAULT 'state', start_time TEXT, end_time TEXT)")
     conn.execute("INSERT INTO characters VALUES (1, 'Jason', 'Étudiant à l''université, fils de GoodVibes Inc.')")
     conn.execute("INSERT INTO characters VALUES (2, 'Jay', NULL)")
-    conn.execute("INSERT INTO character_traits VALUES (1, 1, 'curieux', '2087-04-07T08:00', NULL)")
+    conn.execute("INSERT INTO character_traits VALUES (1, 1, 'curieux', 'state', '2087-04-07T08:00', NULL)")
 
     lines = character_context(conn, {1, 2})
-    assert lines[0] == "- Jason — Étudiant à l'université, fils de GoodVibes Inc. — traits : curieux"
+    assert lines[0] == "- Jason — Étudiant à l'université, fils de GoodVibes Inc. — état : curieux"
     assert lines[1] == "- Jay"
 
 

@@ -77,6 +77,11 @@ class CharacterMoveIn(BaseModel):
     reason: str = ""
 
 
+class TraitIn(BaseModel):
+    trait: str = Field(min_length=1, max_length=500)
+    kind: str = Field(default="state", max_length=40)
+
+
 class SessionIn(BaseModel):
     character_id: int | None = None
     character_ids: list[int] = Field(default_factory=list)
@@ -362,6 +367,85 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(400, info)
         conn.commit()
         return {"ok": True, "summary": info}
+
+    @app.get("/api/characters/{character_id}/traits")
+    async def list_traits(character_id: int):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        rows = conn.execute(
+            "SELECT id, trait, kind, start_time FROM character_traits "
+            "WHERE character_id = ? AND end_time IS NULL ORDER BY id",
+            (character_id,),
+        ).fetchall()
+        return [
+            {"id": row["id"], "trait": row["trait"], "kind": row["kind"], "start_time": row["start_time"]}
+            for row in rows
+        ]
+
+    @app.post("/api/characters/{character_id}/traits")
+    async def create_trait(character_id: int, payload: TraitIn):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        now = clock.now().isoformat(timespec="minutes")
+        cursor = conn.execute(
+            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
+            (character_id, payload.trait.strip(), payload.kind.strip() or "state", now),
+        )
+        conn.commit()
+        return {"id": cursor.lastrowid, "ok": True}
+
+    @app.delete("/api/traits/{trait_id}")
+    async def delete_trait(trait_id: int):
+        row = conn.execute(
+            "SELECT * FROM character_traits WHERE id = ?", (trait_id,)
+        ).fetchone()
+        if row is None or row["end_time"] is not None:
+            raise HTTPException(404, "Note inconnue")
+        conn.execute(
+            "UPDATE character_traits SET end_time = ? WHERE id = ?",
+            (clock.now().isoformat(timespec="minutes"), trait_id),
+        )
+        conn.commit()
+        return {"ok": True}
+
+    @app.get("/api/characters/{character_id}/history")
+    async def character_history(character_id: int):
+        if get_character(conn, character_id) is None:
+            raise HTTPException(404, "Personnage inconnu")
+        entries: list[dict] = []
+        for row in conn.execute(
+            "SELECT id, timestamp_world, time_end, kind, character_ids, summary, importance FROM events "
+            "WHERE superseded_by IS NULL ORDER BY timestamp_world DESC LIMIT 200"
+        ).fetchall():
+            ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
+            if character_id in ids:
+                entries.append(
+                    {"type": "event", "kind": row["kind"], "timestamp_world": row["timestamp_world"],
+                     "time_end": row["time_end"], "summary": row["summary"], "importance": row["importance"]}
+                )
+        for row in conn.execute(
+            "SELECT id, timestamp_world, time_end, character_ids, summary, importance FROM interactions "
+            "WHERE superseded_by IS NULL ORDER BY timestamp_world DESC LIMIT 200"
+        ).fetchall():
+            ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
+            if character_id in ids:
+                entries.append(
+                    {"type": "interaction", "kind": "interaction", "timestamp_world": row["timestamp_world"],
+                     "time_end": row["time_end"], "summary": row["summary"], "importance": row["importance"]}
+                )
+        for row in conn.execute(
+            "SELECT h.id, h.start_time, h.end_time, h.note, l.name AS location_name "
+            "FROM location_history h JOIN locations l ON l.id = h.location_id "
+            "WHERE h.character_id = ? ORDER BY h.start_time DESC LIMIT 100",
+            (character_id,),
+        ).fetchall():
+            summary = f"{row['location_name']}" + (f" — {row['note']}" if row["note"] else "")
+            entries.append(
+                {"type": "move", "kind": "move", "timestamp_world": row["start_time"],
+                 "time_end": row["end_time"], "summary": summary, "importance": 1}
+            )
+        entries.sort(key=lambda e: e["timestamp_world"], reverse=True)
+        return entries[:200]
 
     @app.delete("/api/characters/{character_id}")
     async def delete_character(character_id: int):

@@ -490,3 +490,46 @@ textarea, input, select, button {
   cursor: pointer;
   font-size: .8rem;
 }
+
+.note-kind {
+  margin: .5rem 0 .2rem;
+  font-size: .72rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+
+.note-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: .85rem;
+  line-height: 1.4;
+}
+
+.note-row button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: .75rem;
+  padding: 0;
+}
+
+.note-row button:hover { color: var(--text); }
+
+.note-fields {
+  display: flex;
+  gap: .4rem;
+}
+
+.note-fields input { flex: 1; }
+
+.detail-history {
+  margin-top: 1rem;
+}
+
+.detail-history .relations-list li {
+  margin-bottom: .3rem;
+}

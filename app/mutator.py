@@ -39,7 +39,8 @@ Types possibles :
 - {"kind": "schedule_remove", "character": "Nom", "schedule_id": 123}
 - {"kind": "location_move", "character": "Nom", "location": "Nom du lieu existant", "note": "texte"}
 - {"kind": "location_create", "name": "Nouveau lieu", "parent": "Lieu parent existant", "description": "texte"}
-- {"kind": "trait_add", "character": "Nom", "trait": "blessé, méfiant envers X…"}
+- {"kind": "trait_add", "character": "Nom", "trait": "blessé, méfiant envers X…", "note_kind": "state"}
+  (note_kind optionnel : "state" état durable, "belief" ce qu'il croit, "goal" son but)
 - {"kind": "relation_update", "characters": ["NomA", "NomB"], "status": "brouille, amis, amoureux…", "note": "texte"}
 Stratégie :
 - Un bouleversement TEMPORAIRE (enlèvement, maladie, voyage, disparition) = schedule_override.
@@ -48,7 +49,8 @@ Stratégie :
   date_start = le jour de l'événement (dans les faits récents), date_end = le jour du retour
   indiqué par la consigne, sinon une durée plausible.
 - schedule_remove = UNIQUEMENT pour un changement DÉFINITIF (perte d'emploi, déménagement).
-- trait_add = l'état durable qui en découle ("enlevée", "blessée", "méfiante").
+- trait_add = l'état durable qui en découle ("enlevée", "blessée", "méfiante") ou, avec
+  note_kind "belief"/"goal", une conviction ou un but désormais portés par le personnage.
 - relation_update = exige DEUX personnages différents.
 - Un événement planifié annoncé (anniversaire, fête, rendez-vous, invitation) = un
   schedule_override pour l'organisateur ET chaque invité, sur la date de l'événement,
@@ -367,11 +369,13 @@ def apply_mutation(
             return False, "personnage inconnu"
         if not trait:
             return False, "trait requis"
+        kind = str(entry.get("note_kind") or "state").strip() or "state"
         conn.execute(
-            "INSERT INTO character_traits (character_id, trait, start_time) VALUES (?, ?, ?)",
-            (cid, trait, when),
+            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
+            (cid, trait, kind, when),
         )
-        summary = f"{_name_of(characters, cid)} : nouveau trait « {trait} »"
+        lead = {"belief": "croit désormais que", "goal": "nouveau but"}.get(kind, "nouveau trait")
+        summary = f"{_name_of(characters, cid)} : {lead} « {trait} »"
         _record(conn, when, kind, entry, str(cid), None, summary, source_start, source_end, model)
         return True, summary
 

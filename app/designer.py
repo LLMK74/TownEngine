@@ -18,10 +18,14 @@ avec le JSON strict :
 "intro": "une à deux phrases pour le journal du monde",
 "home": {"name": "Nom du domicile", "parent": "Lieu parent existant ou absent", "description": "texte court"},
 "schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
-"relations": [{"character": "Nom existant", "status": "collègue, ami, voisin…", "note": "texte court"}]}
+"relations": [{"character": "Nom existant", "status": "collègue, ami, voisin…", "note": "texte court"}],
+"beliefs": ["ce qu'il croit, sait ou se représente (vraies ou fausses)"],
+"goals": ["ses buts, projets, intentions"]}
 Règles :
 - Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
-  pour tenir dans la place de génération disponible.
+  croyance ou but en une phrase, pour tenir dans la place de génération disponible.
+- "beliefs" et "goals" : 0 à 3 éléments, cohérents avec les grands traits ; liste vide si
+  rien de logique.
 - Jours : 1=lundi … 7=dimanche. Horaires réalistes et cohérents avec les grands traits.
 - Le domicile : si un lieu existant convient, utilise exactement son nom ; sinon crée-le
   avec un parent parmi les lieux existants (un quartier par exemple).
@@ -271,6 +275,16 @@ def apply_design(
         else:
             rejected.append(f"relation : {info}")
             record_rejected(conn, mutation, when, info, None, None, model)
+    for kind, key in (("belief", "beliefs"), ("goal", "goals")):
+        for item in proposal.get(key) or []:
+            text = str(item or "").strip()
+            if not text:
+                continue
+            conn.execute(
+                "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
+                (character_id, text, kind, when),
+            )
+            details.append(f"{name} : {'nouveau but' if kind == 'goal' else 'croit'} « {text} »")
     return (
         {
             "id": character_id,
@@ -294,10 +308,14 @@ et réponds UNIQUEMENT avec le JSON strict :
 "intro": "une à deux phrases pour le journal du monde, résumant ce qui change",
 "home": {"name": "Nom du domicile", "parent": "Lieu parent existant ou absent", "description": "texte court"},
 "schedules": [{"days": "1,3", "start_time": "HH:MM", "end_time": "HH:MM", "location": "Nom du lieu existant", "activity": "texte"}],
-"relations": [{"character": "Nom existant", "status": "un ou deux mots", "note": "texte court"}]}
+"relations": [{"character": "Nom existant", "status": "un ou deux mots", "note": "texte court"}],
+"beliefs": ["nouvelle croyance ou info désormais portée par le personnage"],
+"goals": ["nouveau but ou projet"]}
 Règles :
 - Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
   pour tenir dans la place de génération disponible.
+- "beliefs" et "goals" : seulement les NOUVEAUX éléments à ajouter (les existants sont
+  conservés) ; listes vides si la consigne n'en introduit pas.
 - Reprends tout ce qui reste valide : l'emploi du temps renvoyé est la liste COMPLÈTE après
   adaptation (règles conservées + modifiées + nouvelles). Ne supprime une règle que si la
   consigne le demande.
@@ -344,12 +362,24 @@ def build_adapter_messages(
         row["trait"]
         for row in conn.execute(
             "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+            "AND (kind = 'state' OR kind IS NULL) "
             "ORDER BY id DESC LIMIT 5",
             (character["id"],),
         ).fetchall()
     ]
     if traits:
         lines.append("État actuel : " + ", ".join(traits))
+    for key, kind in (("Croyances actuelles", "belief"), ("Buts actuels", "goal")):
+        values = [
+            row["trait"]
+            for row in conn.execute(
+                "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+                "AND kind = ? ORDER BY id DESC LIMIT 5",
+                (character["id"], kind),
+            ).fetchall()
+        ]
+        if values:
+            lines.append(f"{key} : " + " ; ".join(values))
     lines.append("")
     lines.append(f"Consigne d'adaptation : {instruction}")
     return [
@@ -438,6 +468,16 @@ def apply_adaptation(
         else:
             rejected.append(f"relation : {info}")
             record_rejected(conn, mutation, when, info, None, None, model)
+    for kind, key in (("belief", "beliefs"), ("goal", "goals")):
+        for item in proposal.get(key) or []:
+            text = str(item or "").strip()
+            if not text:
+                continue
+            conn.execute(
+                "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
+                (character_id, text, kind, when),
+            )
+            details.append(f"{character['name']} : {'nouveau but' if kind == 'goal' else 'croit'} « {text} »")
     intro = str(proposal.get("intro") or "").strip()
     if intro:
         conn.execute(

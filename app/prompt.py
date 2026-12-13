@@ -94,12 +94,26 @@ def build_system_prompt(
         f"Description : {character['description'] or 'non définie'}\n"
     )
     traits = conn.execute(
-        "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
-        "ORDER BY id DESC LIMIT 5",
+        "SELECT trait, kind FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+        "ORDER BY id DESC LIMIT 15",
         (character["id"],),
     ).fetchall()
-    if traits:
-        sections.append("## État actuel\n" + "\n".join(f"- {t['trait']}" for t in traits) + "\n")
+    grouped: dict[str, list[str]] = {}
+    for t in traits:
+        grouped.setdefault(t["kind"] or "state", []).append(t["trait"])
+    trait_sections = {
+        "state": "## État actuel",
+        "belief": "## Ce que tu sais et crois",
+        "goal": "## Tes buts",
+    }
+    for kind, title in trait_sections.items():
+        if grouped.get(kind):
+            sections.append(title + "\n" + "\n".join(f"- {t}" for t in grouped[kind]) + "\n")
+    for kind, values in grouped.items():
+        if kind not in trait_sections and values:
+            sections.append(
+                f"## Notes ({kind})\n" + "\n".join(f"- {t}" for t in values) + "\n"
+            )
     relations = conn.execute(
         "SELECT c.name, r.status FROM relations r "
         "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "

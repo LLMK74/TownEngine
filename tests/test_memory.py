@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Config
 from app.db import connect, init_world_state
-from app.librarian import extract
+from app.librarian import LIBRARIAN_VERSION, extract
 from app.memory import relevant_memories
 from app.main import create_app
 
@@ -67,7 +67,7 @@ def run(coro):
 def test_extract_creates_memories_with_provenance(tmp_path):
     conn, mira, jane, bar, session = make_world(tmp_path)
     counts = run(extract(conn, ScriptedLLM(LIBRARIAN_JSON), session, "test-model"))
-    assert counts == {"interactions": 1, "events": 1, "mutations": 0, "mutations_rejected": 0, "processed": 2}
+    assert counts == {"interactions": 1, "events": 1, "notes": 0, "mutations": 0, "mutations_rejected": 0, "processed": 2}
 
     interaction = conn.execute("SELECT * FROM interactions").fetchone()
     assert interaction["character_ids"] == f"{min(mira, jane)},{max(mira, jane)}"
@@ -76,7 +76,7 @@ def test_extract_creates_memories_with_provenance(tmp_path):
     assert interaction["source_message_start"] == 1
     assert interaction["source_message_end"] == 2
     assert interaction["model"] == "test-model"
-    assert interaction["prompt_version"] == 1
+    assert interaction["prompt_version"] == LIBRARIAN_VERSION
 
     event = conn.execute("SELECT * FROM events WHERE kind = 'fact'").fetchone()
     assert event["summary"] == "Mira a perdu son médaillon"
@@ -95,7 +95,7 @@ def test_extract_is_incremental(tmp_path):
 def test_extract_tolerates_garbage_output(tmp_path):
     conn, mira, jane, bar, session = make_world(tmp_path)
     counts = run(extract(conn, ScriptedLLM("Je ne peux pas répondre en JSON."), session, "m"))
-    assert counts == {"interactions": 0, "events": 0, "mutations": 0, "mutations_rejected": 0, "processed": 2}
+    assert counts == {"interactions": 0, "events": 0, "notes": 0, "mutations": 0, "mutations_rejected": 0, "processed": 2}
     assert conn.execute("SELECT last_extracted_id FROM sessions WHERE id = ?", (session,)).fetchone()["last_extracted_id"] == 2
 
 
