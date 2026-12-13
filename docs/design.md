@@ -162,8 +162,10 @@ rythme…) — mêmes validations, même journal.
   faits du journal, interactions, déplacements — avec les trajets masquables (filtre), pour lire
   la vie d'un perso sans relire le journal global.
 - Calendrier hebdomadaire visuel (décision livrée) : grille lun→dim × 0h→23h au-dessus de la
-  liste des règles, un bloc coloré par règle et par jour (teinte stable par lieu, survol =
-  détail) — présentation seule, non éditable.
+  liste des règles, ancrée sur la semaine in-world courante — un bloc coloré par règle et par
+  jour (teinte stable par lieu, survol = détail) et les exceptions de la semaine en blocs
+  pointillés (créneau horaire si l'override en porte un, journée entière sinon) — présentation
+  seule, non éditable.
 - Édition inline (décision livrée) : règles récurrentes et exceptions s'éditent dans le même
   formulaire que leur création (bandeau « Modification de l'entrée #id », Annuler,
   réinitialisation si l'entrée est supprimée) ; idem pour les notes typées.

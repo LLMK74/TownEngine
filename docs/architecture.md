@@ -109,8 +109,10 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 - Fiche personnage : description/personnalité éditables, relations, **notes typées** (état /
   croyance / but) avec CRUD, déplacement manuel, emploi du temps éditable (règles + exceptions,
   bandeau « Modification de l'entrée #id », réinitialisation si suppression), **calendrier
-  hebdomadaire visuel** (présentation seule, non éditable), **« Son histoire »** (events +
-  interactions + déplacements, trajets masquables), actions persona / IA / mutation / suppression.
+  hebdomadaire visuel** (présentation seule, non éditable, ancré sur la semaine in-world courante :
+  règles récurrentes + exceptions de la semaine, blocs d'exception en pointillés), **« Son
+  histoire »** (events + interactions + déplacements, trajets masquables), actions persona / IA /
+  mutation / suppression.
 - Journal : entrées cliquables → popup de mutation multiligne pré-remplie.
 - Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
   avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
