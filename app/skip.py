@@ -11,7 +11,8 @@ SKIP_SYSTEM = (
     "période. Ne réinvente pas d'événement majeur non suggéré par les données."
     "Ignore la routine (dormir, journée de travail ordinaire, trajets habituels) : ne mentionne "
     "que ce qui sort de l'ordinaire — une rupture de rythme, une absence imprévue, un événement "
-    "récent qui a des conséquences, une rencontre entre personnes qui ne se croisent jamais. "
+    "récent qui a des conséquences, une rencontre entre personnes qui ne se croisent jamais, "
+    "ou quelque chose de bien ou de mal qui arrive à un personnage. "
     "Si tout s'est déroulé normalement, dis-le en une phrase au lieu d'énumérer les vies tranquillement."
 )
 
@@ -81,7 +82,9 @@ même moment). Réponds en JSON strict :
  "interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu", "summary": "ce qui s'est dit ou s'est passé", "importance": 1}]}
 Règles : une interaction seulement si la co-présence a quelque chose de notable. Une rencontre
 est notable si : les deux personnes ne se fréquentent pas habituellement, quelque chose d'inhabituel
-ou d'important s'est dit ou s'est passé, ou un événement récent du journal a des conséquences ici.
+ou d'important s'est dit ou s'est passé, un événement récent du journal a des conséquences ici,
+ou si quelque chose de bien ou de mal arrive à l'un des personnages (bonne nouvelle, accident,
+danger, gain, dispute, aide apportée…).
 Deux collègues qui travaillent côte à côte toute la journée ou deux personnes qui dorment au même
 endroit ne sont PAS notables. N'invente pas de déplacement.
 Sois concis : "resume" en 3 à 5 phrases, chaque "summary" en une à deux phrases. Si les
