@@ -446,7 +446,8 @@ async function loadHistory() {
     return;
   }
   const tags = { move: "🚶", interaction: "💬", mutation: "🔧" };
-  for (const entry of entries.slice(0, 40)) {
+  const showMoves = $("history-show-moves").checked;
+  for (const entry of entries.filter((e) => showMoves || e.type !== "move").slice(0, 40)) {
     const li = document.createElement("li");
     const period = entry.time_end
       ? `${formatTime(entry.timestamp_world)} → ${formatTime(entry.time_end)}`
@@ -625,6 +626,8 @@ $("detail-delete").addEventListener("click", async () => {
   showChat();
   await refresh();
 });
+
+$("history-show-moves").addEventListener("change", loadHistory);
 
 function renderLocationTree() {
   const container = $("location-tree");
@@ -960,9 +963,30 @@ async function loadEvents() {
 }
 
 async function askMutation(prefill = "") {
-  const instruction = prompt("Quelle modification du monde ?", prefill);
-  if (!instruction) return;
-  $("session-status").textContent = "Mutation en cours…";
+  $("mutate-instruction").value = prefill || "";
+  $("mutate-status").textContent = "";
+  $("mutate-modal").classList.remove("hidden");
+  $("mutate-instruction").focus();
+}
+
+$("mutate-cancel").addEventListener("click", () => {
+  $("mutate-modal").classList.add("hidden");
+});
+
+$("mutate-modal").addEventListener("click", (event) => {
+  if (event.target === $("mutate-modal")) {
+    $("mutate-modal").classList.add("hidden");
+  }
+});
+
+$("mutate-confirm").addEventListener("click", async () => {
+  const instruction = $("mutate-instruction").value.trim();
+  if (!instruction) {
+    $("mutate-status").textContent = "Décris la modification souhaitée.";
+    return;
+  }
+  $("mutate-confirm").disabled = true;
+  $("mutate-status").textContent = "Mutation en cours…";
   try {
     const res = await fetch("/api/mutate", {
       method: "POST",
@@ -971,7 +995,7 @@ async function askMutation(prefill = "") {
     });
     const data = await res.json();
     if (!res.ok) {
-      $("session-status").textContent = `⚠️ Mutation : ${data.detail || res.statusText}`;
+      $("mutate-status").textContent = `⚠️ Mutation : ${data.detail || res.statusText}`;
       return;
     }
     const parts = [];
@@ -980,11 +1004,18 @@ async function askMutation(prefill = "") {
     $("session-status").textContent = parts.length
       ? `Mutation — ${parts.join(" | ")} |`
       : "Mutation : rien à appliquer.";
+    $("mutate-modal").classList.add("hidden");
     await refresh();
+    if (selectedCharacterId) {
+      loadCharacterDetail();
+      loadSchedules();
+    }
   } catch (err) {
-    $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+    $("mutate-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  } finally {
+    $("mutate-confirm").disabled = false;
   }
-}
+});
 
 $("mutate-btn").addEventListener("click", () => askMutation());
 
