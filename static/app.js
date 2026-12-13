@@ -377,6 +377,42 @@ $("detail-persona").addEventListener("click", async () => {
   loadCharacterDetail();
 });
 
+$("detail-adapt").addEventListener("click", () => {
+  $("detail-adapt-form").classList.toggle("hidden");
+});
+
+$("detail-adapt-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedCharacterId) return;
+  const instruction = $("detail-adapt-instruction").value.trim();
+  if (!instruction) {
+    $("detail-adapt-status").textContent = "Décris d'abord l'adaptation souhaitée.";
+    return;
+  }
+  $("detail-adapt-status").textContent =
+    "Adaptation en cours : deux appels au LLM (recherche du monde, puis mise à jour). Ça peut prendre une minute…";
+  try {
+    const res = await fetch(`/api/characters/${selectedCharacterId}/adapt`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction }),
+    });
+    if (!res.ok) {
+      const data = await res.json();
+      $("detail-adapt-status").textContent = `⚠️ Adaptation : ${data.detail || res.statusText}`;
+      return;
+    }
+    const data = await res.json();
+    const rejected = data.rejected?.length ? ` (${data.rejected.length} élément(s) rejeté(s))` : "";
+    $("detail-adapt-status").textContent = `Personnage adapté${rejected}.`;
+    $("detail-adapt-instruction").value = "";
+    await refresh();
+    loadCharacterDetail();
+  } catch (err) {
+    $("detail-adapt-status").textContent = `⚠️ Erreur réseau : ${err}`;
+  }
+});
+
 $("detail-edit").addEventListener("click", () => {
   $("detail-edit-form").classList.toggle("hidden");
 });
