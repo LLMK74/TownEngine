@@ -47,7 +47,11 @@ async function refresh() {
 async function loadState() {
   const res = await fetch("/api/state");
   const state = await res.json();
+  worldTime = state.world_time;
   $("world-time").textContent = formatTime(state.world_time);
+  const skipTarget = $("skip-target");
+  skipTarget.min = state.world_time;
+  if (!skipTarget.value) skipTarget.value = state.world_time;
   worldName = state.world;
   $("world-name").textContent = state.world ? `Monde : ${state.world}` : "";
   $("llm-url").textContent = `LLM : ${state.llm_url}`;
@@ -1074,6 +1078,7 @@ $("chat-form").addEventListener("submit", async (event) => {
           for (const m of evt.messages || []) {
             addMessage("assistant", m.content, m.timestamp_world, m.char_name, m.char_id);
           }
+          worldTime = evt.world_time;
           $("world-time").textContent = formatTime(evt.world_time);
         } else if (evt.type === "error") {
           dropPending();
@@ -1090,15 +1095,20 @@ $("chat-form").addEventListener("submit", async (event) => {
 
 $("skip-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!sessionId) {
-    $("session-status").textContent = "Ouvrez une session d'abord.";
-    return;
-  }
-  const minutes = Number($("skip-minutes").value);
-  if (!minutes) return;
   const global = $("skip-global").checked;
   if (!sessionId && !global) {
     $("session-status").textContent = "Ouvrez une session d'abord (ou cochez « Monde entier »).";
+    return;
+  }
+  const target = $("skip-target").value;
+  if (!target || !worldTime) return;
+  const minutes = Math.round((new Date(target) - new Date(worldTime)) / 60000);
+  if (minutes <= 0) {
+    $("session-status").textContent = "Choisis une date après l'heure actuelle du monde.";
+    return;
+  }
+  if (minutes > 30 * 24 * 60) {
+    $("session-status").textContent = "Maximum 30 jours d'avance d'un coup.";
     return;
   }
   $("skip-btn").disabled = true;
@@ -1120,6 +1130,7 @@ $("skip-form").addEventListener("submit", async (event) => {
         } else if (evt.type === "done") {
           if (pendingBody) pendingBody.parentElement.remove();
           addMessage("narrator", evt.message.content, evt.message.timestamp_world);
+          worldTime = evt.world_time;
           $("world-time").textContent = formatTime(evt.world_time);
         } else if (evt.type === "error") {
           if (pendingBody) pendingBody.parentElement.remove();
