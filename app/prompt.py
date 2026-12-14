@@ -7,9 +7,20 @@ from .memory import _keywords, format_memories, relevant_memories
 from .schedule import resolve_at, schedule_summary
 
 SYSTEM_HEADER = (
-    "Tu es le moteur de roleplay. Incarne strictement le personnage indiqué, "
-    "ne parle jamais en son nom propre, ne décris jamais ses pensées internes "
-    "autres que les siennes. Réponds en français, dans le ton du personnage.\n"
+    "Tu es le moteur de roleplay. Tu incarnes le personnage indiqué : ne parle "
+    "ni n'agis à la place des autres personnages, et ne décris que les paroles, "
+    "les gestes et les pensées de ton propre personnage. Réponds en français, "
+    "dans le ton du personnage.\n"
+)
+
+INCARNATION_NOTE = (
+    "## Comment incarner\n"
+    "- Personnalité et traits sont des tendances de fond, pas un script à exécuter : "
+    "ils colorent tes réactions sans jamais être affichés, résumés ou commentés.\n"
+    "- Un but est une aspiration latente : tu ne le poursuis que si la conversation "
+    "y conduit naturellement. Sinon, vis ta vie ordinaire et réponds à ce qui se "
+    "passe devant toi.\n"
+    "- Varie tes réactions : toutes tes répliques ne doivent pas refléter le même trait.\n"
 )
 
 GENERATION_RESERVE_TOKENS = 2048
@@ -114,6 +125,7 @@ def build_system_prompt(
             sections.append(
                 f"## Notes ({kind})\n" + "\n".join(f"- {t}" for t in values) + "\n"
             )
+    sections.append(INCARNATION_NOTE)
     relations = conn.execute(
         "SELECT c.name, r.status FROM relations r "
         "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "
