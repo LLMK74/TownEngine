@@ -91,6 +91,8 @@ body {
   resize: vertical;
 }
 
+.extract-row { display: flex; align-items: center; gap: .35rem; margin: .35rem 0; }
+
 .msg-edit div { display: flex; gap: .4rem; }
 
 .msg-edit button { font-size: .72rem; padding: .15rem .6rem; }

@@ -121,8 +121,11 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 - Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
   avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
   bouton « Retirer l'image » dans la fiche.
-- Transition de scène : menu « Terminer la scène » (avec extraction / sans extraction / se
-  déplacer → modale lieu + participants).
+- Transition de scène : « Terminer scène » ouvre une modale unique — durée de la scène
+  (pré-remplie avec le temps écoulé, ajustable), lieu de la prochaine scène (vide = terminer
+  ici), participants, raison, case « Extraire les faits ». Sans lieu, la scène se termine
+  (horloge ajustée à la durée) ; avec un lieu, les personnages sélectionnés se déplacent et la
+  nouvelle scène s'ouvre. « Extraire les faits » reste disponible seul pendant la scène.
 - `worlds.html` + `worlds.js` : page indépendante de gestion des mondes (ouvrir, créer, éditer les
   règles de n'importe quel monde, dupliquer).
 - `style.css` partagé. Cache-busting `?v=N` sur les assets (incrémenter à chaque modif d'asset).
