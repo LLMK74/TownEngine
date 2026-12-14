@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const messagesEl = $("messages");
 let sessionId = null;
+let sceneStartedAt = null;
 let worldName = null;
 let locations = [];
 let selectedCharacterId = null;
@@ -1298,43 +1299,43 @@ $("extract-btn").addEventListener("click", runExtraction);
 
 async function closeSession() {
   sessionId = null;
+  sceneStartedAt = null;
   localStorage.removeItem("townengine_session");
   messagesEl.innerHTML = "";
   $("session-status").textContent = "";
-  $("end-scene-menu").classList.add("hidden");
   await loadParticipants();
   pickerTouched = false;
   renderSessionPicker();
 }
 
-$("end-scene-btn").addEventListener("click", async () => {
-  const extracted = await runExtraction();
-  if (!extracted) return;
-  await closeSession();
-});
-
-$("end-scene-plain-btn").addEventListener("click", closeSession);
-
 const moveSceneSelection = new Set();
 
-$("end-scene-move-btn").addEventListener("click", async () => {
-  $("end-scene-menu").classList.add("hidden");
+$("end-scene-btn").addEventListener("click", async () => {
   const state = await (await fetch("/api/state")).json();
   worldCharacters = state.characters;
   moveSceneSelection.clear();
   for (const m of sceneMembers) moveSceneSelection.add(m.id);
   const select = $("move-scene-location");
   select.innerHTML = "";
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = "— Terminer ici —";
+  select.appendChild(empty);
   for (const l of locations) {
     const opt = document.createElement("option");
     opt.value = l.id;
     opt.textContent = l.name;
     select.appendChild(opt);
   }
-  select.value = sceneLocationId ?? "";
-  addCharactersAt(select.value ? Number(select.value) : null);
+  select.value = "";
+  addCharactersAt(null);
   renderMoveScenePicker();
+  const elapsed = sceneStartedAt
+    ? Math.max(0, Math.round((new Date(worldTime) - new Date(sceneStartedAt)) / 60000))
+    : 0;
+  $("move-scene-duration").value = String(elapsed);
   $("move-scene-note").value = "";
+  $("move-scene-extract").checked = true;
   $("move-scene-status").textContent = "";
   $("move-scene-modal").classList.remove("hidden");
 });
@@ -1396,13 +1397,41 @@ $("move-scene-confirm").addEventListener("click", async () => {
   if (!sessionId) return;
   const locationId = Number($("move-scene-location").value);
   const characterIds = [...moveSceneSelection];
-  if (!locationId || characterIds.length === 0) {
-    $("move-scene-status").textContent = "Choisis un lieu et au moins un personnage.";
+  if (locationId && characterIds.length === 0) {
+    $("move-scene-status").textContent = "Choisis au moins un personnage pour la nouvelle scène.";
     return;
   }
   $("move-scene-confirm").disabled = true;
-  $("move-scene-status").textContent = "Extraction des faits puis déplacement…";
   try {
+    const duration = Number($("move-scene-duration").value);
+    if (Number.isFinite(duration) && duration > 0 && sceneStartedAt) {
+      const elapsed = Math.round((new Date(worldTime) - new Date(sceneStartedAt)) / 60000);
+      const extra = duration - elapsed;
+      if (extra > 0) {
+        const res = await fetch("/api/time/advance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ minutes: extra }),
+        });
+        if (res.ok) {
+          worldTime = (await res.json()).world_time;
+          $("world-time").textContent = formatTime(worldTime);
+        }
+      }
+    }
+    if (!locationId) {
+      if ($("move-scene-extract").checked) {
+        const extracted = await runExtraction();
+        if (!extracted) return;
+      }
+      $("move-scene-modal").classList.add("hidden");
+      await closeSession();
+      await refresh();
+      return;
+    }
+    $("move-scene-status").textContent = $("move-scene-extract").checked
+      ? "Extraction des faits puis déplacement…"
+      : "Déplacement…";
     const res = await fetch(`/api/sessions/${sessionId}/transition`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1410,7 +1439,7 @@ $("move-scene-confirm").addEventListener("click", async () => {
         location_id: locationId,
         character_ids: characterIds,
         note: $("move-scene-note").value.trim(),
-        extract: true,
+        extract: $("move-scene-extract").checked,
       }),
     });
     if (!res.ok) {
@@ -1420,6 +1449,7 @@ $("move-scene-confirm").addEventListener("click", async () => {
     }
     const data = await res.json();
     sessionId = data.id;
+    sceneStartedAt = null;
     localStorage.setItem("townengine_session", String(sessionId));
     messagesEl.innerHTML = "";
     $("move-scene-modal").classList.add("hidden");
@@ -1432,10 +1462,6 @@ $("move-scene-confirm").addEventListener("click", async () => {
   } finally {
     $("move-scene-confirm").disabled = false;
   }
-});
-
-$("end-scene-menu-btn").addEventListener("click", () => {
-  $("end-scene-menu").classList.toggle("hidden");
 });
 
 async function advance(minutes) {
@@ -1455,6 +1481,7 @@ async function loadMessages() {
   if (!sessionId) return;
   const res = await fetch(`/api/sessions/${sessionId}/messages`);
   const rows = await res.json();
+  sceneStartedAt = rows.length ? rows[0].timestamp_world : null;
   messagesEl.innerHTML = "";
   for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
 }
@@ -1726,6 +1753,7 @@ refresh().then(async () => {
   }
   sessionId = saved;
   const rows = await res.json();
+  sceneStartedAt = rows.length ? rows[0].timestamp_world : null;
   messagesEl.innerHTML = "";
   for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
   $("session-status").textContent = `Session #${sessionId} restaurée`;
