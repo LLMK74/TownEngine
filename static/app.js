@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const messagesEl = $("messages");
 let sessionId = null;
-let sceneStartedAt = null;
+let sceneClockStart = null;
 let worldName = null;
 let locations = [];
 let selectedCharacterId = null;
@@ -1299,7 +1299,7 @@ $("extract-btn").addEventListener("click", runExtraction);
 
 async function closeSession() {
   sessionId = null;
-  sceneStartedAt = null;
+  sceneClockStart = null;
   localStorage.removeItem("townengine_session");
   messagesEl.innerHTML = "";
   $("session-status").textContent = "";
@@ -1330,10 +1330,21 @@ $("end-scene-btn").addEventListener("click", async () => {
   select.value = "";
   addCharactersAt(null);
   renderMoveScenePicker();
-  const elapsed = sceneStartedAt
-    ? Math.max(0, Math.round((new Date(worldTime) - new Date(sceneStartedAt)) / 60000))
-    : 0;
-  $("move-scene-duration").value = String(elapsed);
+  let span = 0;
+  sceneClockStart = null;
+  if (sessionId) {
+    const rows = await (await fetch(`/api/sessions/${sessionId}/messages`)).json();
+    if (rows.length) {
+      sceneClockStart = rows[0].timestamp_world;
+      span = Math.max(
+        0,
+        Math.round(
+          (new Date(rows[rows.length - 1].timestamp_world) - new Date(rows[0].timestamp_world)) / 60000
+        ),
+      );
+    }
+  }
+  $("move-scene-duration").value = String(span);
   $("move-scene-note").value = "";
   $("move-scene-extract").checked = true;
   $("move-scene-status").textContent = "";
@@ -1404,9 +1415,9 @@ $("move-scene-confirm").addEventListener("click", async () => {
   $("move-scene-confirm").disabled = true;
   try {
     const duration = Number($("move-scene-duration").value);
-    if (Number.isFinite(duration) && duration > 0 && sceneStartedAt) {
-      const elapsed = Math.round((new Date(worldTime) - new Date(sceneStartedAt)) / 60000);
-      const extra = duration - elapsed;
+    if (Number.isFinite(duration) && duration > 0 && sceneClockStart) {
+      const target = new Date(sceneClockStart).getTime() + duration * 60000;
+      const extra = Math.round((target - new Date(worldTime).getTime()) / 60000);
       if (extra > 0) {
         const res = await fetch("/api/time/advance", {
           method: "POST",
@@ -1449,7 +1460,7 @@ $("move-scene-confirm").addEventListener("click", async () => {
     }
     const data = await res.json();
     sessionId = data.id;
-    sceneStartedAt = null;
+    sceneClockStart = null;
     localStorage.setItem("townengine_session", String(sessionId));
     messagesEl.innerHTML = "";
     $("move-scene-modal").classList.add("hidden");
@@ -1481,7 +1492,6 @@ async function loadMessages() {
   if (!sessionId) return;
   const res = await fetch(`/api/sessions/${sessionId}/messages`);
   const rows = await res.json();
-  sceneStartedAt = rows.length ? rows[0].timestamp_world : null;
   messagesEl.innerHTML = "";
   for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
 }
@@ -1753,7 +1763,6 @@ refresh().then(async () => {
   }
   sessionId = saved;
   const rows = await res.json();
-  sceneStartedAt = rows.length ? rows[0].timestamp_world : null;
   messagesEl.innerHTML = "";
   for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
   $("session-status").textContent = `Session #${sessionId} restaurée`;
