@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=37">
+  <link rel="stylesheet" href="/style.css?v=38">
 </head>
 <body>
   <main class="layout">
@@ -122,6 +122,7 @@
           <label><input type="radio" name="role" value="user" checked> Mon personnage</label>
           <label><input type="radio" name="role" value="narrator"> Narrateur</label>
           <label class="duration-row">⏱ <input id="advance-minutes" type="number" min="0" max="43200" placeholder="min"> avance</label>
+          <button type="button" id="replay-btn" class="secondary" title="Régénérer les réponses au dernier message">↻ Rejouer</button>
         </div>
         <div class="input-row">
           <textarea id="content" rows="2" placeholder="Votre message… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)" autofocus></textarea>
@@ -261,6 +262,6 @@
       <p id="mutate-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=37"></script>
+  <script src="/app.js?v=38"></script>
 </body>
 </html>

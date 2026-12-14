@@ -43,7 +43,7 @@ Toutes les dates/heures sont en temps in-world, format `YYYY-MM-DDTHH:MM` (minut
 | `location_history` | positions en intervalles `[start_time, end_time]` (`end_time` NULL = en cours ; invariant : une ligne ouverte par perso) |
 | `sessions` | sessions de jeu (`location_id` = lieu de scène, immuable ; `last_extracted_id` pour l'extraction incrémentale) |
 | `session_characters` | participants d'une session (multi-persos, `position`) |
-| `messages` | transcript immuable (`role` user/assistant/narrator, `character_id` pour les répliques NPC) |
+| `messages` | transcript (`role` user/assistant/narrator, `character_id` pour les répliques NPC) — éditable pendant la scène en cours, fixe après l'extraction |
 | `events` | journal du monde (`kind` : fact / mutation / skip / skip_global, `importance`, provenance) |
 | `interactions` | échanges entre paires de personnages, horodatés (produits par le librarian) |
 | `character_traits` | notes typées en intervalles de validité (`trait`, `kind` : state / belief / goal, défaut `state`) |
@@ -90,6 +90,8 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 | `POST /api/sessions` | ouverture multi-persos + lieu de scène |
 | `POST /api/sessions/{id}/transition` | termine la scène (extraction optionnelle) et ouvre la suivante (lieu + participants) |
 | `GET /api/sessions/{id}` · `/characters` (GET/POST/DELETE) · `/messages` | session |
+| `PUT/DELETE /api/messages/{id}` | édition / suppression d'un message du transcript |
+| `POST /api/sessions/{id}/replay` | rejoue : supprime les réponses assistant après le dernier message et les régénère (SSE, horloge inchangée) |
 | `POST /api/chat` | tour de jeu (SSE : `char_start`/`delta`/`done`/`error`, `advance_minutes`) |
 | `POST /api/skip/local` · `/api/skip/global` | simulation temporelle (SSE avec `status` par phase, librarian dans le stream) |
 | `POST /api/time/advance` | avance manuelle de l'horloge |
@@ -114,6 +116,8 @@ s'il en porte un) > règle récurrente > domicile > sur place.
   histoire »** (events + interactions + déplacements, trajets masquables), actions persona / IA /
   mutation / suppression.
 - Journal : entrées cliquables → popup de mutation multiligne pré-remplie.
+- Chat : bouton « ↻ Rejouer » (régénère les réponses au dernier message) ; au survol d'un
+  message persistant, ✎ édition inline et 🗑 suppression (avec confirmation).
 - Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
   avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
   bouton « Retirer l'image » dans la fiche.

@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -104,6 +105,10 @@ class ChatIn(BaseModel):
     role: str = "user"
     content: str = Field(min_length=1)
     advance_minutes: int | None = Field(default=None, ge=0, le=24 * 60 * 30)
+
+
+class MessageEditIn(BaseModel):
+    content: str = Field(min_length=1)
 
 
 class LocationIn(BaseModel):
@@ -722,6 +727,24 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    @app.put("/api/messages/{message_id}")
+    async def edit_message(message_id: int, payload: MessageEditIn):
+        if conn.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone() is None:
+            raise HTTPException(404, "Message inconnu")
+        if not payload.content.strip():
+            raise HTTPException(422, "Le contenu ne peut pas être vide")
+        conn.execute("UPDATE messages SET content = ? WHERE id = ?", (payload.content, message_id))
+        conn.commit()
+        return {"ok": True}
+
+    @app.delete("/api/messages/{message_id}")
+    async def delete_message(message_id: int):
+        if conn.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone() is None:
+            raise HTTPException(404, "Message inconnu")
+        conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+        conn.commit()
+        return {"ok": True}
+
     def check_location(location_id: int | None) -> None:
         if location_id is not None and conn.execute(
             "SELECT 1 FROM locations WHERE id = ?", (location_id,)
@@ -1082,16 +1105,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
-    @app.post("/api/chat")
-    async def chat(payload: ChatIn):
-        if payload.role not in ("user", "narrator"):
-            raise HTTPException(400, "role doit être 'user' ou 'narrator'")
+    def _scene_setup(session_id: int):
         session = conn.execute(
-            "SELECT * FROM sessions WHERE id = ?", (payload.session_id,)
+            "SELECT * FROM sessions WHERE id = ?", (session_id,)
         ).fetchone()
         if session is None:
             raise HTTPException(404, "Session inconnue")
-        participants = session_participants(conn, payload.session_id)
+        participants = session_participants(conn, session_id)
         if not participants:
             raise HTTPException(404, "Personnage inconnu")
         persona = next((p for p in participants if p["is_user"]), None)
@@ -1103,6 +1123,80 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             if session["location_id"] is not None
             else None
         )
+        return participants, persona, responders, scene_location
+
+    async def respond_stream(
+        session_id: int,
+        participants: list,
+        persona: sqlite3.Row | None,
+        responders: list,
+        scene_location: str | None,
+        saved: list[dict],
+    ):
+        participant_names = [p["name"] for p in participants]
+        for responder in responders:
+            system_prompt = build_system_prompt(
+                conn,
+                responder,
+                clock.now(),
+                world_rules(),
+                session_id=session_id,
+                scene=participants,
+                persona=persona,
+                scene_location=scene_location,
+                max_reply_chars=config.max_reply_chars,
+            )
+            llm_messages = build_llm_messages(
+                conn,
+                session_id,
+                system_prompt,
+                config.recent_budget_tokens,
+                config.chars_per_token,
+                speaker=responder["name"] if len(responders) > 1 else None,
+                max_context_tokens=config.max_context_tokens,
+            )
+            yield {
+                "type": "char_start",
+                "character": responder["name"],
+                "character_id": responder["id"],
+            }
+            collected: list[str] = []
+            reply_tokens = max(64, config.max_reply_chars // config.chars_per_token + 96)
+            try:
+                async for delta in app.state.llm.stream_chat(llm_messages, max_tokens=reply_tokens):
+                    collected.append(delta)
+                    yield {"type": "delta", "character": responder["name"], "text": delta}
+            except LLMError as exc:
+                yield {"type": "error", "character": responder["name"], "message": str(exc)}
+                continue
+            content = strip_speaker_prefix("".join(collected), participant_names)
+            cursor = conn.execute(
+                "INSERT INTO messages (session_id, timestamp_world, role, content, character_id) "
+                "VALUES (?, ?, 'assistant', ?, ?)",
+                (
+                    session_id,
+                    clock.now().isoformat(timespec="minutes"),
+                    content,
+                    responder["id"],
+                ),
+            )
+            conn.commit()
+            saved.append(
+                {
+                    "id": cursor.lastrowid,
+                    "timestamp_world": clock.now().isoformat(timespec="minutes"),
+                    "role": "assistant",
+                    "content": content,
+                    "char_id": responder["id"],
+                    "char_name": responder["name"],
+                }
+            )
+
+    @app.post("/api/chat")
+    async def chat(payload: ChatIn):
+        if payload.role not in ("user", "narrator"):
+            raise HTTPException(400, "role doit être 'user' ou 'narrator'")
+        participants, persona, responders, scene_location = _scene_setup(payload.session_id)
 
         now = clock.now()
         author_id = persona["id"] if payload.role == "user" and persona is not None else None
@@ -1112,70 +1206,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         )
         conn.commit()
 
-        participant_names = [p["name"] for p in participants]
-
         async def event_stream():
             saved: list[dict] = []
             yield sse({"type": "start", "world_time": now.isoformat(timespec="minutes")})
-            for responder in responders:
-                system_prompt = build_system_prompt(
-                    conn,
-                    responder,
-                    clock.now(),
-                    world_rules(),
-                    session_id=payload.session_id,
-                    scene=participants,
-                    persona=persona,
-                    scene_location=scene_location,
-                    max_reply_chars=config.max_reply_chars,
-                )
-                llm_messages = build_llm_messages(
-                    conn,
-                    payload.session_id,
-                    system_prompt,
-                    config.recent_budget_tokens,
-                    config.chars_per_token,
-                    speaker=responder["name"] if len(responders) > 1 else None,
-                    max_context_tokens=config.max_context_tokens,
-                )
-                yield sse(
-                    {
-                        "type": "char_start",
-                        "character": responder["name"],
-                        "character_id": responder["id"],
-                    }
-                )
-                collected: list[str] = []
-                reply_tokens = max(64, config.max_reply_chars // config.chars_per_token + 96)
-                try:
-                    async for delta in app.state.llm.stream_chat(llm_messages, max_tokens=reply_tokens):
-                        collected.append(delta)
-                        yield sse({"type": "delta", "character": responder["name"], "text": delta})
-                except LLMError as exc:
-                    yield sse({"type": "error", "character": responder["name"], "message": str(exc)})
-                    continue
-                content = strip_speaker_prefix("".join(collected), participant_names)
-                cursor = conn.execute(
-                    "INSERT INTO messages (session_id, timestamp_world, role, content, character_id) "
-                    "VALUES (?, ?, 'assistant', ?, ?)",
-                    (
-                        payload.session_id,
-                        clock.now().isoformat(timespec="minutes"),
-                        content,
-                        responder["id"],
-                    ),
-                )
-                conn.commit()
-                saved.append(
-                    {
-                        "id": cursor.lastrowid,
-                        "timestamp_world": clock.now().isoformat(timespec="minutes"),
-                        "role": "assistant",
-                        "content": content,
-                        "char_id": responder["id"],
-                        "char_name": responder["name"],
-                    }
-                )
+            async for evt in respond_stream(
+                payload.session_id, participants, persona, responders, scene_location, saved
+            ):
+                yield sse(evt)
             if payload.advance_minutes is not None:
                 advance_by = payload.advance_minutes
             else:
@@ -1186,6 +1223,38 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     "type": "done",
                     "messages": saved,
                     "world_time": new_time.isoformat(timespec="minutes"),
+                }
+            )
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    @app.post("/api/sessions/{session_id}/replay")
+    async def replay_session(session_id: int):
+        participants, persona, responders, scene_location = _scene_setup(session_id)
+        rows = conn.execute(
+            "SELECT id, role FROM messages WHERE session_id = ? ORDER BY id DESC",
+            (session_id,),
+        ).fetchall()
+        trailing: list[int] = []
+        for row in rows:
+            if row["role"] != "assistant":
+                break
+            trailing.append(row["id"])
+
+        async def event_stream():
+            conn.executemany("DELETE FROM messages WHERE id = ?", [(mid,) for mid in trailing])
+            conn.commit()
+            saved: list[dict] = []
+            yield sse({"type": "start", "world_time": clock.now().isoformat(timespec="minutes")})
+            async for evt in respond_stream(
+                session_id, participants, persona, responders, scene_location, saved
+            ):
+                yield sse(evt)
+            yield sse(
+                {
+                    "type": "done",
+                    "messages": saved,
+                    "world_time": clock.now().isoformat(timespec="minutes"),
                 }
             )
 

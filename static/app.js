@@ -17,7 +17,7 @@ function formatTime(iso) {
   return `${FR_DAYS[date.getDay()]} ${date.getDate()} ${FR_MONTHS[date.getMonth()]} ${date.getFullYear()} · ${iso.slice(11, 16)}`;
 }
 
-function addMessage(role, content, timestamp, charName, charId) {
+function addMessage(role, content, timestamp, charName, charId, msgId = null) {
   const div = document.createElement("div");
   div.className = `message ${role}`;
   if (charId != null && avatarState.get(charId)) {
@@ -33,11 +33,71 @@ function addMessage(role, content, timestamp, charName, charId) {
     charName || (role === "user" ? "Vous" : role === "narrator" ? "Narrateur" : "Personnage");
   meta.textContent = `${author} — ${formatTime(timestamp)}`;
   const body = document.createElement("span");
+  body.className = "msg-body";
   body.textContent = content;
   div.append(meta, body);
+  if (msgId != null) div.append(buildMsgActions(div, body, msgId));
   messagesEl.appendChild(div);
   div.scrollIntoView({ block: "end" });
   return body;
+}
+
+function buildMsgActions(div, body, msgId) {
+  const actions = document.createElement("span");
+  actions.className = "msg-actions";
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "msg-btn";
+  edit.textContent = "✎";
+  edit.title = "Modifier";
+  edit.addEventListener("click", () => startMessageEdit(body, msgId));
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "msg-btn";
+  del.textContent = "🗑";
+  del.title = "Supprimer";
+  del.addEventListener("click", async () => {
+    if (!confirm("Supprimer ce message ?")) return;
+    const res = await fetch(`/api/messages/${msgId}`, { method: "DELETE" });
+    if (res.ok) div.remove();
+  });
+  actions.append(edit, del);
+  return actions;
+}
+
+function startMessageEdit(body, msgId) {
+  const original = body.textContent;
+  const editor = document.createElement("span");
+  editor.className = "msg-edit";
+  const textarea = document.createElement("textarea");
+  textarea.rows = Math.min(8, original.split("\n").length + 1);
+  textarea.value = original;
+  const save = document.createElement("button");
+  save.type = "button";
+  save.textContent = "Enregistrer";
+  save.addEventListener("click", async () => {
+    const content = textarea.value.trim();
+    if (!content) return;
+    const res = await fetch(`/api/messages/${msgId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    if (res.ok) {
+      body.textContent = content;
+      editor.replaceWith(body);
+    }
+  });
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "secondary";
+  cancel.textContent = "Annuler";
+  cancel.addEventListener("click", () => editor.replaceWith(body));
+  const row = document.createElement("div");
+  row.append(save, cancel);
+  editor.append(textarea, row);
+  body.replaceWith(editor);
+  textarea.focus();
 }
 
 async function refresh() {
@@ -1396,7 +1456,7 @@ async function loadMessages() {
   const res = await fetch(`/api/sessions/${sessionId}/messages`);
   const rows = await res.json();
   messagesEl.innerHTML = "";
-  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id);
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
 }
 
 async function startSession() {
@@ -1511,7 +1571,7 @@ $("chat-form").addEventListener("submit", async (event) => {
         } else if (evt.type === "done") {
           dropPending();
           for (const m of evt.messages || []) {
-            addMessage("assistant", m.content, m.timestamp_world, m.char_name, m.char_id);
+            addMessage("assistant", m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
           }
           worldTime = evt.world_time;
           $("world-time").textContent = formatTime(evt.world_time);
@@ -1525,6 +1585,59 @@ $("chat-form").addEventListener("submit", async (event) => {
     addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
   } finally {
     $("send-btn").disabled = false;
+  }
+});
+
+function removeTrailingAssistantBubbles() {
+  const bubbles = [...messagesEl.children];
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    if (!bubbles[i].classList.contains("assistant")) break;
+    bubbles[i].remove();
+  }
+}
+
+$("replay-btn").addEventListener("click", async () => {
+  if (!sessionId) {
+    $("session-status").textContent = "Ouvrez une session d'abord.";
+    return;
+  }
+  $("replay-btn").disabled = true;
+  removeTrailingAssistantBubbles();
+  let pendingBody = null;
+  const dropPending = () => {
+    if (pendingBody) {
+      pendingBody.parentElement.remove();
+      pendingBody = null;
+    }
+  };
+  try {
+    await streamSSE(
+      `/api/sessions/${sessionId}/replay`,
+      {},
+      (evt) => {
+        if (evt.type === "char_start") {
+          dropPending();
+        } else if (evt.type === "delta") {
+          if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
+          pendingBody.textContent += evt.text;
+          pendingBody.scrollIntoView({ block: "end" });
+        } else if (evt.type === "done") {
+          dropPending();
+          for (const m of evt.messages || []) {
+            addMessage("assistant", m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
+          }
+          worldTime = evt.world_time;
+          $("world-time").textContent = formatTime(evt.world_time);
+        } else if (evt.type === "error") {
+          dropPending();
+          addMessage("narrator", `⚠️ ${evt.character ? `${evt.character} : ` : ""}${evt.message}`, null);
+        }
+      }
+    );
+  } catch (err) {
+    addMessage("narrator", `⚠️ Erreur réseau : ${err}`, null);
+  } finally {
+    $("replay-btn").disabled = false;
   }
 });
 
@@ -1614,7 +1727,7 @@ refresh().then(async () => {
   sessionId = saved;
   const rows = await res.json();
   messagesEl.innerHTML = "";
-  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id);
+  for (const m of rows) addMessage(m.role, m.content, m.timestamp_world, m.char_name, m.char_id, m.id);
   $("session-status").textContent = `Session #${sessionId} restaurée`;
   await loadParticipants();
 });

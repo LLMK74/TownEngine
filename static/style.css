@@ -51,6 +51,50 @@ body {
 .message .meta { display: block; font-size: .72rem; color: var(--muted); margin-bottom: .25rem; }
 .message.pending { opacity: .6; }
 
+.msg-actions {
+  display: inline-flex;
+  gap: .15rem;
+  margin-left: .4rem;
+  vertical-align: top;
+  opacity: 0;
+  transition: opacity .12s;
+}
+
+.message:hover .msg-actions { opacity: 1; }
+
+.msg-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: .75rem;
+  padding: 0 .15rem;
+  color: var(--muted);
+}
+
+.msg-btn:hover { color: var(--text, #e6e6e6); }
+
+.msg-edit {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  margin-top: .25rem;
+}
+
+.msg-edit textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: rgba(0, 0, 0, .25);
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  padding: .3rem .4rem;
+  resize: vertical;
+}
+
+.msg-edit div { display: flex; gap: .4rem; }
+
+.msg-edit button { font-size: .72rem; padding: .15rem .6rem; }
+
 .chat-form {
   position: sticky;
   bottom: 0;
