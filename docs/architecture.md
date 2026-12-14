@@ -90,6 +90,8 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 | `POST /api/sessions` | ouverture multi-persos + lieu de scène |
 | `POST /api/sessions/{id}/transition` | termine la scène (extraction optionnelle) et ouvre la suivante (lieu + participants) |
 | `GET /api/sessions/{id}` · `/characters` (GET/POST/DELETE) · `/messages` | session |
+| `PUT/DELETE /api/messages/{id}` | édition / suppression d'un message du transcript |
+| `POST /api/sessions/{id}/replay` | rejoue : supprime les réponses assistant après le dernier message et les régénère (SSE, horloge inchangée) |
 | `POST /api/chat` | tour de jeu (SSE : `char_start`/`delta`/`done`/`error`, `advance_minutes`) |
 | `POST /api/skip/local` · `/api/skip/global` | simulation temporelle (SSE avec `status` par phase, librarian dans le stream) |
 | `POST /api/time/advance` | avance manuelle de l'horloge |
@@ -114,6 +116,8 @@ s'il en porte un) > règle récurrente > domicile > sur place.
   histoire »** (events + interactions + déplacements, trajets masquables), actions persona / IA /
   mutation / suppression.
 - Journal : entrées cliquables → popup de mutation multiligne pré-remplie.
+- Chat : bouton « ↻ Rejouer » (régénère les réponses au dernier message) ; au survol d'un
+  message persistant, ✎ édition inline et 🗑 suppression (avec confirmation).
 - Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
   avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
   bouton « Retirer l'image » dans la fiche.

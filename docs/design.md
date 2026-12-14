@@ -10,12 +10,15 @@ Le temps in-world est stocké en minutes (`YYYY-MM-DD HH:MM`). Tout ce qui dure 
 se font par chevauchement d'intervalles, jamais par égalité de timestamp. Le temps n'avance que
 sur action (message, skip) — jamais en temps réel.
 
-### Transcript immuable, dérivés recalculables
-La table `messages` garde tout, verbatim, pour toujours. Tout le reste (faits extraits, résumés,
-journal du monde) est une donnée dérivée : chaque ligne dérivée enregistre sa plage source
-(`source_message_start/end`), le modèle et la version d'extraction utilisés, et un lien
-`superseded_by`. Recalculer = créer de nouvelles lignes et marquer les anciennes ; on ne détruit
-jamais, on peut comparer les versions et revenir en arrière.
+### Transcript conservé, dérivés recalculables
+La table `messages` garde tout, verbatim — avec une exception assumée : l'utilisateur peut
+supprimer, éditer ou rejouer les messages depuis le chat (curation manuelle, comme les autres
+moteurs de RP). Les dérivés (faits extraits, résumés, journal du monde) restent des données
+dérivées : chaque ligne enregistre sa plage source (`source_message_start/end`), le modèle et la
+version d'extraction utilisés, et un lien `superseded_by`. Recalculer = créer de nouvelles lignes
+et marquer les anciennes ; on ne détruit jamais une donnée dérivée, on peut comparer les versions
+et revenir en arrière. Les trous d'ids laissés par une suppression sont tolérés : ils ne sont que
+de la provenance.
 
 ### Mémoire à trois couches
 1. Transcript verbatim (stockage, relecture) — jamais réinjecté en entier.
