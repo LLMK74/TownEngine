@@ -92,10 +92,11 @@ def build_system_prompt(
     sections = [SYSTEM_HEADER]
     sections.append(
         "## Style de réponse\n"
-        f"Réponds en au plus {max_reply_chars} caractères. Fais avancer la scène avec du dialogue : "
-        "les paroles du personnage sont l'essentiel de la réponse. Les descriptions d'action ou "
-        "de décor restent très brèves (une ligne maximum, en *italiques*) et n'expliquent jamais "
-        "ce que le personnage va faire ensuite.\n"
+        f"Réponds en au plus {max_reply_chars} caractères. Mêle dialogue et action : "
+        "les paroles portent l'essentiel de la réponse, mais le personnage agit aussi — "
+        "un geste, un déplacement, une entreprise (en *italiques*, une ligne maximum) "
+        "peuvent faire avancer la scène. Une action décrite est accomplie dans la foulée : "
+        "n'annonce jamais ce que le personnage va faire ensuite.\n"
     )
     if world_rules.strip():
         sections.append(f"## Règles du monde\n{world_rules.strip()}\n")
