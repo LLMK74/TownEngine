@@ -43,7 +43,7 @@ Toutes les dates/heures sont en temps in-world, format `YYYY-MM-DDTHH:MM` (minut
 | `location_history` | positions en intervalles `[start_time, end_time]` (`end_time` NULL = en cours ; invariant : une ligne ouverte par perso) |
 | `sessions` | sessions de jeu (`location_id` = lieu de scène, immuable ; `last_extracted_id` pour l'extraction incrémentale) |
 | `session_characters` | participants d'une session (multi-persos, `position`) |
-| `messages` | transcript immuable (`role` user/assistant/narrator, `character_id` pour les répliques NPC) |
+| `messages` | transcript (`role` user/assistant/narrator, `character_id` pour les répliques NPC) — éditable pendant la scène en cours, fixe après l'extraction |
 | `events` | journal du monde (`kind` : fact / mutation / skip / skip_global, `importance`, provenance) |
 | `interactions` | échanges entre paires de personnages, horodatés (produits par le librarian) |
 | `character_traits` | notes typées en intervalles de validité (`trait`, `kind` : state / belief / goal, défaut `state`) |
