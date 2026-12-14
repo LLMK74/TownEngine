@@ -80,7 +80,7 @@ def test_system_prompt_reply_style_and_limit(tmp_path):
         max_reply_chars=250,
     )
     assert "au plus 250 caractères" in prompt
-    assert "Fais avancer la scène avec du dialogue" in prompt
+    assert "Mêle dialogue et action" in prompt
     assert "*italiques*" in prompt
 
 
