@@ -62,7 +62,7 @@ existantes). Toute nouvelle colonne doit passer par `MIGRATION_COLUMNS`.
 | `mutator.py` | `MUTATOR_VERSION` = 1 | 1 (`/api/mutate`) | applique 7 types de mutations validés (voir design.md) ; `schedule_override` accepte des heures ; `trait_add` porte un `note_kind` ; contexte narratif (faits récents, positions) + doctrine TEMPORAIRE (override) vs DÉFINITIF (remove) ; rejets tracés (`record_rejected`) |
 | `designer.py` | `DESIGNER_VERSION` = 1 | 2 (recherche puis création) | complète un personnage depuis des gros traits : description, personnalité, intro au journal, domicile (créé si besoin), schedules, relations, notes belief/goal ; réutilise `apply_mutation`. `POST /api/characters/{id}/adapt` réutilise le même moteur pour adapter un personnage existant |
 | `skip.py` | — | 1 par skip | résumés local/global + détection de co-présences (seuil 15 min) |
-| `prompt.py` | — | — | prompt système par personnage : traits groupés par kind, relations, emploi du temps (temps in-world), situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final) ; budget de contexte (`max_context_tokens`, `recent_budget_tokens`) |
+| `prompt.py` | — | — | prompt système par personnage : traits groupés par kind, bloc « Comment incarner » (tendances de fond, buts latents), relations, emploi du temps (temps in-world), situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final) ; budget de contexte (`max_context_tokens`, `recent_budget_tokens`) |
 
 Robustesse commune : JSON tolérant (regex `\{.*\}`), fallback déterministe, mutations invalides
 **tracées** (journal + réponse `rejected` avec raison), jamais d'exception silencieuse.
