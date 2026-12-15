@@ -1291,7 +1291,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         async def event_stream():
             saved: list[dict] = []
-            yield sse({"type": "start", "world_time": now.isoformat(timespec="minutes")})
+            yield sse(
+                {
+                    "type": "start",
+                    "world_time": now.isoformat(timespec="minutes"),
+                    "message_id": cursor.lastrowid,
+                }
+            )
             async for evt in respond_stream(
                 payload.session_id, participants, persona, responders, scene_location, saved
             ):

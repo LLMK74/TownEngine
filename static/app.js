@@ -1664,7 +1664,7 @@ $("chat-form").addEventListener("submit", async (event) => {
   $("advance-minutes").value = "";
   $("send-btn").disabled = true;
   const persona = sceneMembers.find((m) => m.is_user);
-  addMessage(role, content, null, role === "user" ? persona?.name : null, role === "user" ? persona?.id : null);
+  const echoBody = addMessage(role, content, null, role === "user" ? persona?.name : null, role === "user" ? persona?.id : null);
   let pendingBody = null;
 
   const dropPending = () => {
@@ -1679,7 +1679,19 @@ $("chat-form").addEventListener("submit", async (event) => {
       "/api/chat",
       { session_id: sessionId, role, content, advance_minutes: advanceMinutes },
       (evt) => {
-        if (evt.type === "char_start") {
+        if (evt.type === "start") {
+          if (evt.message_id != null && echoBody) {
+            const echoDiv = echoBody.parentElement;
+            if (!echoDiv.querySelector(".msg-actions")) {
+              echoDiv.append(buildMsgActions(echoDiv, echoBody, evt.message_id, role));
+            }
+            const meta = echoDiv.querySelector(".meta");
+            if (meta) {
+              const author = role === "user" ? persona?.name || "Vous" : "Narrateur";
+              meta.textContent = `${author} — ${formatTime(evt.world_time)}`;
+            }
+          }
+        } else if (evt.type === "char_start") {
           dropPending();
         } else if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
