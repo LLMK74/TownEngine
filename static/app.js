@@ -96,16 +96,16 @@ async function openKevPopup(msgId) {
 function renderKev(data) {
   const container = document.createElement("div");
   const guidance = data.normalized;
-  const lines = [`Importance : ${guidance.importance} (${guidance.importance_value})`];
-  for (const [name, comp] of Object.entries(guidance.components)) {
-    let line = `${name} : ${comp.level} (${comp.value ?? "?"})`;
-    if (comp.repeat != null) line += ` — répétition ${comp.repeat}`;
-    lines.push(line);
+  const labels = {
+    short: "Réplique courte possible",
+    changed: "Changement récent",
+    act: "Place à l'action",
+  };
+  const lines = [];
+  for (const [key, label] of Object.entries(labels)) {
+    lines.push(`${label} : ${guidance[key] ?? "?"}`);
   }
-  lines.push(
-    `Longueur : ${guidance.target_chars} caractères visés (max ${guidance.max_chars})`,
-    `Latence : ${guidance.latency_ms ?? "?"} ms`
-  );
+  lines.push(`Latence : ${guidance.latency_ms ?? "?"} ms`);
   for (const line of lines) {
     const p = document.createElement("p");
     p.textContent = line;

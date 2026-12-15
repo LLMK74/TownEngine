@@ -5,11 +5,9 @@ import httpx
 KEV_DEFAULT_URL = "http://127.0.0.1:8008"
 KEV_DEFAULT_MODEL = "kev-latest"
 
-LEVELS = ("none", "light", "medium", "strong")
-COMPONENTS = ("dialogue", "scene", "action", "state")
-REPEAT_KEYS = ("scene", "state")
-NOUL_THRESHOLDS = (0.25, 0.55, 0.8)
-DEFAULT_IMPORTANCE = 0.5
+SHORT_THRESHOLD = 0.6
+ACT_THRESHOLD = 0.6
+CHANGED_THRESHOLD = 0.4
 PROVIDERS = ("kev", "jev")
 
 
@@ -52,69 +50,24 @@ class KevController:
             self.base_url, self.model, state, timeout=self.timeout, provider=self.provider
         )
 
+
 class KevError(RuntimeError):
     pass
 
 
-LEVEL_LABELS = {
-    "none": "N'utilise pas cette composante.",
-    "light": "Un élément secondaire suffit.",
-    "medium": "Développe normalement.",
-    "strong": "Élément central de la réponse.",
-}
-COMPONENT_LABELS = {
-    "dialogue": "Dialogue",
-    "scene": "Décor",
-    "action": "Action",
-    "state": "État du personnage",
-}
-
-
-def level_for(value: float | None) -> str:
-    if value is None:
-        return "none"
-    if value < NOUL_THRESHOLDS[0]:
-        return "none"
-    if value < NOUL_THRESHOLDS[1]:
-        return "light"
-    if value < NOUL_THRESHOLDS[2]:
-        return "medium"
-    return "strong"
-
-
 def build_questions() -> dict:
     return {
-        "importance": {
+        "short": {
             "type": "noul",
-            "instructions": "À quel point ce moment est-il important pour la scène ? 0 = anodin, 1 = décisif.",
+            "instructions": "Dans sa prochaine réplique, le personnage peut-il se contenter d'une phrase ou deux, sans développement ? 0 = non, 1 = oui, clairement.",
         },
-        "dialogue": {
+        "changed": {
             "type": "noul",
-            "instructions": "À quel point la prochaine réplique doit-elle contenir du dialogue ? 0 = pas du tout, 1 = élément central.",
+            "instructions": "Depuis le message le plus récent, quelque chose a-t-il changé (situation, lieu, état du personnage) ? 0 = rien n'a changé, 1 = changement important.",
         },
-        "scene": {
+        "act": {
             "type": "noul",
-            "instructions": "À quel point la prochaine réplique doit-elle décrire le décor ou l'ambiance ? 0 = pas du tout, 1 = élément central.",
-        },
-        "action": {
-            "type": "noul",
-            "instructions": "À quel point la prochaine réplique doit-elle contenir une action physique ? 0 = pas du tout, 1 = élément central.",
-        },
-        "state": {
-            "type": "noul",
-            "instructions": "À quel point la prochaine réplique doit-elle exprimer l'état émotionnel ou physique du personnage ? 0 = pas du tout, 1 = élément central.",
-        },
-        "reveal": {
-            "type": "noul",
-            "instructions": "La prochaine réplique doit-elle apporter une information nouvelle (révélation, décision, découverte) ?",
-        },
-        "scene_repeat": {
-            "type": "noul",
-            "instructions": "Décrire le décor dans la prochaine réplique répéterait-il ce qui a déjà été établi sans évolution ?",
-        },
-        "state_repeat": {
-            "type": "noul",
-            "instructions": "Exprimer l'état du personnage dans la prochaine réplique répéterait-il quelque chose de déjà connu sans évolution ?",
+            "instructions": "Dans sa prochaine réplique, le personnage gagne-t-il à agir plutôt qu'à parler seulement ? 0 = non, 1 = oui, clairement.",
         },
     }
 
@@ -133,53 +86,31 @@ def _noul(answer: dict) -> float | None:
     return None
 
 
-def parse_guidance(data: dict, max_reply_chars: int = 300) -> dict:
+def parse_guidance(data: dict) -> dict:
     answers = data.get("answers") or {}
-    importance_value = _noul(answers.get("importance") or {})
-    if importance_value is None:
-        importance_value = DEFAULT_IMPORTANCE
-    components: dict[str, dict] = {}
-    for name in COMPONENTS:
-        value = _noul(answers.get(name) or {})
-        components[name] = {"level": level_for(value), "value": value, "repeat": None}
-    for name in REPEAT_KEYS:
-        components[name]["repeat"] = _noul(answers.get(f"{name}_repeat") or {})
-    reveal = _noul(answers.get("reveal") or {})
-    target = round(max_reply_chars * (0.15 + 0.7 * importance_value))
     return {
-        "importance": level_for(importance_value),
-        "importance_value": importance_value,
-        "components": components,
-        "reveal": reveal,
-        "target_chars": target,
-        "max_chars": min(round(target * 1.6), max_reply_chars),
+        "short": _noul(answers.get("short") or {}),
+        "changed": _noul(answers.get("changed") or {}),
+        "act": _noul(answers.get("act") or {}),
         "usage": data.get("usage"),
         "latency_ms": data.get("latency_ms"),
     }
 
 
 def guidance_text(guidance: dict) -> str:
-    lines = [f"Importance du moment : {guidance['importance'].upper()}"]
-    for name in COMPONENTS:
-        component = guidance["components"][name]
-        line = f"{COMPONENT_LABELS[name]} : {LEVEL_LABELS[component['level']]}"
-        repeat = component.get("repeat")
-        if component["level"] != "none" and repeat is not None and repeat >= 0.6:
-            line += " Sans répéter ce qui a déjà été établi."
-        lines.append(line)
-    if all(guidance["components"][name]["level"] == "none" for name in COMPONENTS):
-        lines.append("Aucune composante nécessaire : une réplique minimale convient.")
-    reveal = guidance.get("reveal")
-    if reveal is not None:
-        if reveal >= 0.6:
-            lines.append("Information nouvelle : apporte-en une (révélation, décision, découverte).")
-        else:
-            lines.append("Information nouvelle : pas nécessaire.")
-    lines.append(
-        f"Longueur : vise environ {guidance['target_chars']} caractères "
-        f"(maximum {guidance['max_chars']}). Ne remplis pas le budget : une réponse "
-        "courte vaut mieux qu'une narration inutile."
-    )
+    lines: list[str] = []
+    short = guidance.get("short")
+    changed = guidance.get("changed")
+    act = guidance.get("act")
+    if short is not None and short >= SHORT_THRESHOLD:
+        lines.append("Réponds en une ou deux phrases : pas de développement.")
+    if changed is not None and changed <= CHANGED_THRESHOLD:
+        lines.append("Rien n'a changé depuis le dernier message : ne redécris ni la scène ni ton état.")
+    if act is not None and act >= ACT_THRESHOLD:
+        lines.append("Fais agir le personnage : une action concrète plutôt que des mots seuls.")
+    if not lines:
+        return ""
+    lines.append("Ne remplis pas la longueur autorisée : une réponse courte vaut mieux qu'un remplissage.")
     return "\n".join(lines)
 
 

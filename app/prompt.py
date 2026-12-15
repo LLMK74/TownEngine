@@ -80,6 +80,8 @@ def build_system_prompt(
     persona: sqlite3.Row | None = None,
     scene_location: str | None = None,
     max_reply_chars: int = 300,
+    variation_notice: str | None = None,
+    kev_guide: str | None = None,
 ) -> str:
     resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
     location_id = resolved if resolved is not None else character["current_location_id"]
@@ -97,6 +99,10 @@ def build_system_prompt(
         "un geste, un déplacement, une entreprise (en *italiques*, une ligne maximum) "
         "peuvent faire avancer la scène. Une action décrite est accomplie dans la foulée : "
         "n'annonce jamais ce que le personnage va faire ensuite.\n"
+        "Varie la structure de tes répliques d'un message à l'autre : commence tantôt par "
+        "du dialogue, tantôt par une action brève, tantôt par une phrase courte. Un geste "
+        "déjà montré récemment (regarder autour de soi, se rapprocher) n'a pas besoin "
+        "d'être redémontré.\n"
     )
     if world_rules.strip():
         sections.append(f"## Règles du monde\n{world_rules.strip()}\n")
@@ -194,6 +200,10 @@ def build_system_prompt(
         )
         sections.append(note)
     memories = retrieve_memories(conn, character, world_time, location_id, session_id)
+    if variation_notice:
+        sections.append(f"{variation_notice}\n")
+    if kev_guide:
+        sections.append(f"## Guide de réponse\n{kev_guide}\n")
     if memories:
         sections.append(memories)
     return "\n".join(sections)

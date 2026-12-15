@@ -176,5 +176,23 @@ rythme…) — mêmes validations, même journal.
 - Gestion des mondes : page indépendante (`/worlds.html`), pas une popup — liste, ouverture,
   création, édition des règles de chaque monde, duplication.
 
+## Anti-répétition (décisions livrées)
+
+Problème constaté : les personnages se figent sur un squelette de message (même réaction
+physique, même geste rituel, même ouverture, seuls les mots varient), redécrivent la scène
+sans changement et réexpriment un état stable — du remplissage.
+
+- Détection déterministe (décision livrée) : un module Python (`variation.py`, sans LLM)
+  compare les 3 dernières répliques du personnage — forme (suite des segments action/dialogue)
+  et ouverture (première phrase). Forme figée ou ouvertures identiques → contre-ordre aléatoire
+  injecté dans le prompt (« Pour cette réplique uniquement : commence par du dialogue… »).
+  Le contre-ordre ne recommande jamais la structure déjà utilisée.
+- Contrôleur narratif simplifié (décision livrée) : Kev passe de 8 questions nuancées à 3
+  questions binaires en `noul` (`short`, `changed`, `act`) — un petit modèle juge mal le degré
+  mais bien le oui/non. Le guide dérivé n'ajoute que des lignes utiles (réplique courte,
+  « rien n'a changé : ne redécris ni la scène ni ton état », « fais agir le personnage ») et
+  est injecté dans le prompt principal. Deux interrupteurs : `[variation] enabled` et
+  `[kev] guide` (tous deux vrais par défaut), pour tester chaque technique séparément.
+
 La référence technique complète (modules, tables, endpoints, conventions) est dans
 [architecture.md](architecture.md).

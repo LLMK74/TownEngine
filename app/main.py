@@ -23,7 +23,8 @@ from .designer import (
     parse_notes,
 )
 from .kobold import LLMClient, LLMError
-from .kev import KevController, KevError, build_state, parse_guidance
+from .kev import KevController, KevError, build_state, guidance_text, parse_guidance
+from .variation import build_variation_notice
 from .librarian import extract as librarian_extract
 from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
 from .prompt import (
@@ -1150,6 +1151,30 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     ):
         participant_names = [p["name"] for p in participants]
         for responder in responders:
+            variation_notice = None
+            if config.variation_enabled:
+                recent = conn.execute(
+                    "SELECT content FROM messages WHERE session_id = ? AND character_id = ? "
+                    "AND role = 'assistant' ORDER BY id DESC LIMIT 3",
+                    (session_id, responder["id"]),
+                ).fetchall()
+                variation_notice = build_variation_notice(
+                    [row["content"] for row in reversed(recent)]
+                )
+            kev_guide = None
+            if config.kev_guide:
+                row = conn.execute(
+                    "SELECT kr.response_json FROM kev_results kr "
+                    "JOIN messages m ON m.id = kr.message_id "
+                    "WHERE kr.session_id = ? AND m.role IN ('user', 'narrator') "
+                    "ORDER BY m.id DESC LIMIT 1",
+                    (session_id,),
+                ).fetchone()
+                if row:
+                    try:
+                        kev_guide = guidance_text(parse_guidance(json.loads(row["response_json"])))
+                    except (ValueError, KeyError, TypeError):
+                        kev_guide = None
             system_prompt = build_system_prompt(
                 conn,
                 responder,
@@ -1160,6 +1185,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 persona=persona,
                 scene_location=scene_location,
                 max_reply_chars=config.max_reply_chars,
+                variation_notice=variation_notice,
+                kev_guide=kev_guide,
             )
             llm_messages = build_llm_messages(
                 conn,
@@ -1222,7 +1249,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         return {
             "message_id": message_id,
             "state": row["state_text"],
-            "normalized": parse_guidance(data, config.max_reply_chars),
+            "normalized": parse_guidance(data),
             "result": data,
             "created_at": row["created_at"],
         }
@@ -1240,7 +1267,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(502, f"Kev injoignable : {exc}")
         return {
             "message_id": message_id,
-            "normalized": parse_guidance(data, config.max_reply_chars),
+            "normalized": parse_guidance(data),
             "result": data,
         }
 

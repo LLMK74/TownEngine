@@ -36,7 +36,6 @@ def main() -> int:
     parser.add_argument("--url", default=KEV_DEFAULT_URL)
     parser.add_argument("--model", default=KEV_DEFAULT_MODEL)
     parser.add_argument("--provider", choices=("kev", "jev"), default="kev")
-    parser.add_argument("--max-chars", type=int, default=300)
     parser.add_argument("--dry-run", action="store_true", help="Affiche le payload sans appeler Kev")
     args = parser.parse_args()
 
@@ -65,7 +64,7 @@ def main() -> int:
 
     print("\n=== Réponse brute de Kev ===")
     print(json.dumps(data, ensure_ascii=False, indent=2))
-    guidance = parse_guidance(data, max_reply_chars=args.max_chars)
+    guidance = parse_guidance(data)
     print("\n=== Guide normalisé ===")
     print(json.dumps(guidance, ensure_ascii=False, indent=2))
     print("\n=== Guide de réponse (texte pour le LLM principal) ===")
