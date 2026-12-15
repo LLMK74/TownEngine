@@ -138,3 +138,21 @@ def test_build_llm_messages_clamped_by_max_context(tmp_path):
     total = sum(estimate_tokens(m["content"], 4) for m in messages) + 2048
     assert total <= 24576
     assert len(messages) < 51
+
+
+def test_system_prompt_injects_variation_and_kev_guide(tmp_path):
+    conn = make_world(tmp_path)
+    character = conn.execute("SELECT * FROM characters").fetchone()
+    prompt = build_system_prompt(
+        conn,
+        character,
+        datetime.fromisoformat("2087-03-15T20:30"),
+        "La magie n'existe pas.",
+        variation_notice="## Variation\nTes 3 dernières répliques ont la même forme.",
+        kev_guide="Réponds en une ou deux phrases : pas de développement.",
+    )
+    assert "## Variation" in prompt
+    assert "même forme" in prompt
+    assert "## Guide de réponse" in prompt
+    assert "Réponds en une ou deux phrases" in prompt
+    assert "Varie la structure de tes répliques" in prompt

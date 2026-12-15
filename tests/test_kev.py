@@ -10,54 +10,40 @@ from app.kev import (
     build_payload,
     build_questions,
     guidance_text,
-    level_for,
     parse_guidance,
 )
 
 KEV_RESPONSE = {
     "model": "kev-latest",
     "answers": {
-        "importance": {"type": "noul", "noul": 0.5},
-        "dialogue": {"type": "noul", "noul": 0.85},
-        "scene": {"type": "noul", "noul": 0.4},
-        "action": {"type": "noul", "noul": 0.3},
-        "state": {"type": "noul", "noul": 0.1},
-        "reveal": {"type": "noul", "noul": 0.75},
-        "scene_repeat": {"type": "noul", "noul": 0.91},
-        "state_repeat": {"type": "noul", "noul": 0.2},
+        "short": {"type": "noul", "noul": 0.9},
+        "changed": {"type": "noul", "noul": 0.2},
+        "act": {"type": "noul", "noul": 0.8},
     },
     "usage": {"input_tokens": 52, "output_tokens": 84},
     "latency_ms": 554.6,
 }
 
 
-def test_build_questions_all_noul():
+def test_build_questions_all_noul_and_simple():
     questions = build_questions()
-    assert set(questions) == {
-        "importance",
-        "dialogue",
-        "scene",
-        "action",
-        "state",
-        "reveal",
-        "scene_repeat",
-        "state_repeat",
-    }
+    assert set(questions) == {"short", "changed", "act"}
     assert all(q["type"] == "noul" for q in questions.values())
+    assert all("0 =" in q["instructions"] and "1 =" in q["instructions"] for q in questions.values())
 
 
 def test_build_payload_shape():
     payload = build_payload("Alice est fatiguée.", "kev-test")
     assert payload["model"] == "kev-test"
     assert payload["state"] == "Alice est fatiguée."
-    assert payload["questions"]["dialogue"]["type"] == "noul"
+    assert payload["questions"]["short"]["type"] == "noul"
 
 
 def test_build_payload_jev_has_no_model():
     payload = build_payload("Le client souhaite résilier.", "ignored", provider="jev")
     assert "model" not in payload
     assert payload["state"] == "Le client souhaite résilier."
-    assert payload["questions"]["dialogue"]["type"] == "noul"
+    assert set(payload["questions"]) == {"short", "changed", "act"}
 
 
 def test_controller_rejects_unknown_provider():
@@ -65,64 +51,41 @@ def test_controller_rejects_unknown_provider():
         KevController(provider="gpt")
 
 
-def test_level_for_thresholds():
-    assert level_for(None) == "none"
-    assert level_for(0.0) == "none"
-    assert level_for(0.24) == "none"
-    assert level_for(0.25) == "light"
-    assert level_for(0.54) == "light"
-    assert level_for(0.55) == "medium"
-    assert level_for(0.79) == "medium"
-    assert level_for(0.8) == "strong"
-    assert level_for(1.0) == "strong"
-
-
 def test_parse_guidance_normalizes_answers():
-    guidance = parse_guidance(KEV_RESPONSE, max_reply_chars=300)
-    assert guidance["importance"] == "light"
-    assert guidance["importance_value"] == 0.5
-    assert guidance["components"]["dialogue"] == {"level": "strong", "value": 0.85, "repeat": None}
-    assert guidance["components"]["scene"] == {"level": "light", "value": 0.4, "repeat": 0.91}
-    assert guidance["components"]["state"] == {"level": "none", "value": 0.1, "repeat": 0.2}
-    assert guidance["reveal"] == 0.75
-    assert guidance["target_chars"] == 150
-    assert guidance["max_chars"] == 240
+    guidance = parse_guidance(KEV_RESPONSE)
+    assert guidance["short"] == 0.9
+    assert guidance["changed"] == 0.2
+    assert guidance["act"] == 0.8
     assert guidance["latency_ms"] == 554.6
 
 
 def test_parse_guidance_tolerates_missing_answers():
-    guidance = parse_guidance({"answers": {}}, max_reply_chars=300)
-    assert guidance["importance"] == "light"
-    assert guidance["importance_value"] == 0.5
-    assert all(c["level"] == "none" and c["value"] is None for c in guidance["components"].values())
-    assert guidance["components"]["scene"]["repeat"] is None
-    assert guidance["reveal"] is None
-    assert guidance["target_chars"] == 150
+    guidance = parse_guidance({"answers": {}})
+    assert guidance["short"] is None
+    assert guidance["changed"] is None
+    assert guidance["act"] is None
 
 
 def test_parse_guidance_clamps_out_of_range_noul():
-    data = {"answers": {"importance": {"type": "noul", "noul": 1.7}, "dialogue": {"type": "noul", "noul": -2}}}
-    guidance = parse_guidance(data, max_reply_chars=200)
-    assert guidance["importance_value"] == 1.0
-    assert guidance["components"]["dialogue"]["value"] == 0.0
-    assert guidance["target_chars"] == 170
+    data = {"answers": {"short": {"type": "noul", "noul": 1.7}, "act": {"type": "noul", "noul": -2}}}
+    guidance = parse_guidance(data)
+    assert guidance["short"] == 1.0
+    assert guidance["act"] == 0.0
 
 
 def test_guidance_text_rules():
-    guidance = parse_guidance(KEV_RESPONSE, max_reply_chars=300)
-    text = guidance_text(guidance)
-    assert "Dialogue : Élément central" in text
-    assert "Décor : Un élément secondaire suffit. Sans répéter" in text
-    assert "État du personnage : N'utilise pas cette composante." in text
-    assert "Information nouvelle : apporte-en une" in text
-    assert "vise environ 150 caractères" in text
-    assert "Ne remplis pas le budget" in text
+    text = guidance_text(parse_guidance(KEV_RESPONSE))
+    assert "Réponds en une ou deux phrases" in text
+    assert "Rien n'a changé depuis le dernier message" in text
+    assert "ne redécris ni la scène ni ton état" in text
+    assert "Fais agir le personnage" in text
+    assert "Ne remplis pas la longueur autorisée" in text
 
 
-def test_guidance_text_all_none():
-    guidance = parse_guidance({"answers": {}}, max_reply_chars=300)
-    text = guidance_text(guidance)
-    assert "une réplique minimale convient" in text
+def test_guidance_text_empty_when_all_neutral():
+    data = {"answers": {"short": {"type": "noul", "noul": 0.2}, "changed": {"type": "noul", "noul": 0.9}, "act": {"type": "noul", "noul": 0.3}}}
+    assert guidance_text(parse_guidance(data)) == ""
+    assert guidance_text(parse_guidance({"answers": {}})) == ""
 
 
 def test_ask_kev_posts_to_systemone():
@@ -139,7 +102,7 @@ def test_ask_kev_posts_to_systemone():
     assert captured["path"] == "/v1/systemone"
     assert b'"state"' in captured["payload"]
     assert b'"model"' in captured["payload"]
-    assert data["answers"]["dialogue"]["noul"] == 0.85
+    assert data["answers"]["short"]["noul"] == 0.9
 
 
 def test_ask_kev_jev_omits_model():

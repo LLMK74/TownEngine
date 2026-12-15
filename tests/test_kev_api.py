@@ -9,14 +9,9 @@ from app.main import create_app
 KEV_RESPONSE = {
     "model": "kev-latest",
     "answers": {
-        "importance": {"type": "noul", "noul": 0.5},
-        "dialogue": {"type": "noul", "noul": 0.85},
-        "scene": {"type": "noul", "noul": 0.4},
-        "action": {"type": "noul", "noul": 0.3},
-        "state": {"type": "noul", "noul": 0.1},
-        "reveal": {"type": "noul", "noul": 0.75},
-        "scene_repeat": {"type": "noul", "noul": 0.91},
-        "state_repeat": {"type": "noul", "noul": 0.2},
+        "short": {"type": "noul", "noul": 0.9},
+        "changed": {"type": "noul", "noul": 0.2},
+        "act": {"type": "noul", "noul": 0.8},
     },
     "usage": {"input_tokens": 52, "output_tokens": 84},
     "latency_ms": 554.6,
@@ -88,7 +83,7 @@ def send_chat(client, session_id, content="Salut !"):
 
 
 def test_chat_stores_kev_analysis_after_reply(tmp_path):
-    client, _, kev = make_client(tmp_path)
+    client, llm, kev = make_client(tmp_path)
     session_id = make_session(client)
     events = send_chat(client, session_id)
     assistant_id = events[-1]["messages"][0]["id"]
@@ -104,10 +99,13 @@ def test_chat_stores_kev_analysis_after_reply(tmp_path):
     assert result is not None
     assert result["message_id"] == assistant_id
     assert "Mira" in result["state"] or "Salut" in result["state"]
-    assert result["normalized"]["importance"] == "light"
-    assert result["normalized"]["components"]["dialogue"]["level"] == "strong"
-    assert result["normalized"]["components"]["scene"]["repeat"] == 0.91
+    assert result["normalized"]["short"] == 0.9
+    assert result["normalized"]["changed"] == 0.2
+    assert result["normalized"]["act"] == 0.8
     assert len(kev.states) == 2
+    guide_call = llm.calls[0][0]["content"]
+    assert "## Guide de réponse" in guide_call
+    assert "Réponds en une ou deux phrases" in guide_call
 
 
 def test_post_reruns_analysis_and_get_returns_it(tmp_path):
@@ -118,7 +116,7 @@ def test_post_reruns_analysis_and_get_returns_it(tmp_path):
 
     rerun = client.post(f"/api/messages/{assistant_id}/kev")
     assert rerun.status_code == 200
-    assert rerun.json()["normalized"]["target_chars"] == 150
+    assert rerun.json()["normalized"]["short"] == 0.9
 
     stored = client.get(f"/api/messages/{assistant_id}/kev")
     assert stored.status_code == 200
