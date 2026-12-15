@@ -106,7 +106,7 @@ def test_chat_stores_kev_analysis_after_reply(tmp_path):
     assert result["normalized"]["importance"] == "medium"
     assert result["normalized"]["components"]["dialogue"]["level"] == "strong"
     assert result["normalized"]["components"]["scene"]["repeat"] == 0.91
-    assert len(kev.states) == 1
+    assert len(kev.states) == 2
 
 
 def test_post_reruns_analysis_and_get_returns_it(tmp_path):
@@ -127,13 +127,16 @@ def test_post_reruns_analysis_and_get_returns_it(tmp_path):
     assert client.get("/api/messages/9999/kev").status_code == 404
 
 
-def test_user_message_has_no_kev_result(tmp_path):
-    client, _, _ = make_client(tmp_path)
+def test_user_message_gets_kev_result(tmp_path):
+    client, _, kev = make_client(tmp_path)
     session_id = make_session(client)
     send_chat(client, session_id)
     rows = client.get(f"/api/sessions/{session_id}/messages").json()
     user_id = next(row["id"] for row in rows if row["role"] == "user")
-    assert client.get(f"/api/messages/{user_id}/kev").status_code == 404
+    result = client.get(f"/api/messages/{user_id}/kev")
+    assert result.status_code == 200
+    assert "Salut" in result.json()["state"]
+    assert "Salut" in kev.states[0]
 
 
 def test_chat_succeeds_when_kev_unreachable(tmp_path):

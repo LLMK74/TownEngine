@@ -46,15 +46,13 @@ function addMessage(role, content, timestamp, charName, charId, msgId = null) {
 function buildMsgActions(div, body, msgId, role) {
   const actions = document.createElement("span");
   actions.className = "msg-actions";
-  if (role === "assistant") {
-    const kev = document.createElement("button");
-    kev.type = "button";
-    kev.className = "msg-btn";
-    kev.textContent = "🧭";
-    kev.title = "Analyse Kev";
-    kev.addEventListener("click", () => openKevPopup(msgId));
-    actions.append(kev);
-  }
+  const kev = document.createElement("button");
+  kev.type = "button";
+  kev.className = "msg-btn";
+  kev.textContent = "🧭";
+  kev.title = "Analyse Kev";
+  kev.addEventListener("click", () => openKevPopup(msgId));
+  actions.append(kev);
   const edit = document.createElement("button");
   edit.type = "button";
   edit.className = "msg-btn";
