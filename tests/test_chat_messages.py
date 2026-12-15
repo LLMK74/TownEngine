@@ -114,3 +114,13 @@ def test_replay_unknown_session(tmp_path):
     client, _ = make_client(tmp_path)
     response = client.post("/api/sessions/999/replay")
     assert response.status_code == 404
+
+
+def test_chat_start_event_carries_user_message_id(tmp_path):
+    client, _ = make_client(tmp_path)
+    session_id = make_session(client)
+    events = send_chat(client, session_id)
+    rows = client.get(f"/api/sessions/{session_id}/messages").json()
+    user_id = next(row["id"] for row in rows if row["role"] == "user")
+    assert events[0]["type"] == "start"
+    assert events[0]["message_id"] == user_id

@@ -96,7 +96,7 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 | `GET /api/messages/{id}/kev` | résultat de l'analyse Kev d'un message (404 si pas encore analysé) |
 | `POST /api/messages/{id}/kev` | (re)lance l'analyse Kev d'un message |
 | `POST /api/sessions/{id}/replay` | rejoue : supprime les réponses assistant après le dernier message et les régénère (SSE, horloge inchangée) |
-| `POST /api/chat` | tour de jeu (SSE : `char_start`/`delta`/`done`/`error`, `advance_minutes`) |
+| `POST /api/chat` | tour de jeu (SSE : `start` avec `message_id` du message user/narrateur, `char_start`/`delta`/`done`/`error`, `advance_minutes`) |
 | `POST /api/skip/local` · `/api/skip/global` | simulation temporelle (SSE avec `status` par phase, librarian dans le stream) |
 | `POST /api/time/advance` | avance manuelle de l'horloge |
 | `GET /api/events` · `GET /api/interactions` | journal du monde |
