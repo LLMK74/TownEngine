@@ -220,7 +220,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     app.state.kev = KevController(config.kev_url, config.kev_model)
 
     async def run_kev_analysis(message_id: int, session_id: int) -> dict:
-        state = build_state(conn, session_id)
+        state = build_state(conn, session_id, up_to_id=message_id)
         data = await app.state.kev.analyze(state)
         now = clock.now().isoformat(timespec="minutes")
         conn.execute(
