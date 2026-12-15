@@ -10,6 +10,7 @@ COMPONENTS = ("dialogue", "scene", "action", "state")
 REPEAT_KEYS = ("scene", "state")
 NOUL_THRESHOLDS = (0.25, 0.55, 0.8)
 DEFAULT_IMPORTANCE = 0.5
+PROVIDERS = ("kev", "jev")
 
 
 def build_state(
@@ -37,13 +38,19 @@ class KevController:
         base_url: str = KEV_DEFAULT_URL,
         model: str = KEV_DEFAULT_MODEL,
         timeout: float = 15.0,
+        provider: str = "kev",
     ):
+        if provider not in PROVIDERS:
+            raise ValueError(f"Fournisseur Kev inconnu : {provider}")
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.provider = provider
 
     async def analyze(self, state: str) -> dict:
-        return await ask_kev(self.base_url, self.model, state, timeout=self.timeout)
+        return await ask_kev(
+            self.base_url, self.model, state, timeout=self.timeout, provider=self.provider
+        )
 
 class KevError(RuntimeError):
     pass
@@ -112,8 +119,11 @@ def build_questions() -> dict:
     }
 
 
-def build_payload(state: str, model: str = KEV_DEFAULT_MODEL) -> dict:
-    return {"model": model, "state": state, "questions": build_questions()}
+def build_payload(state: str, model: str = KEV_DEFAULT_MODEL, provider: str = "kev") -> dict:
+    payload = {"state": state, "questions": build_questions()}
+    if provider == "kev":
+        payload = {"model": model, **payload}
+    return payload
 
 
 def _noul(answer: dict) -> float | None:
@@ -179,11 +189,13 @@ async def ask_kev(
     state: str,
     timeout: float = 30.0,
     transport: httpx.AsyncBaseTransport | None = None,
+    provider: str = "kev",
 ) -> dict:
     try:
         async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
             response = await client.post(
-                f"{base_url.rstrip('/')}/v1/systemone", json=build_payload(state, model)
+                f"{base_url.rstrip('/')}/v1/systemone",
+                json=build_payload(state, model, provider),
             )
     except httpx.HTTPError as exc:
         raise KevError(f"Kev injoignable ({base_url}): {exc}") from exc

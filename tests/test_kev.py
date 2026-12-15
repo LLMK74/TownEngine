@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from app.kev import (
+    KevController,
     KevError,
     ask_kev,
     build_payload,
@@ -50,6 +51,18 @@ def test_build_payload_shape():
     assert payload["model"] == "kev-test"
     assert payload["state"] == "Alice est fatiguée."
     assert payload["questions"]["dialogue"]["type"] == "noul"
+
+
+def test_build_payload_jev_has_no_model():
+    payload = build_payload("Le client souhaite résilier.", "ignored", provider="jev")
+    assert "model" not in payload
+    assert payload["state"] == "Le client souhaite résilier."
+    assert payload["questions"]["dialogue"]["type"] == "noul"
+
+
+def test_controller_rejects_unknown_provider():
+    with pytest.raises(ValueError):
+        KevController(provider="gpt")
 
 
 def test_level_for_thresholds():
@@ -125,7 +138,27 @@ def test_ask_kev_posts_to_systemone():
     )
     assert captured["path"] == "/v1/systemone"
     assert b'"state"' in captured["payload"]
+    assert b'"model"' in captured["payload"]
     assert data["answers"]["dialogue"]["noul"] == 0.85
+
+
+def test_ask_kev_jev_omits_model():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["payload"] = request.read()
+        return httpx.Response(200, json=KEV_RESPONSE)
+
+    asyncio.run(
+        ask_kev(
+            "http://127.0.0.1:8765",
+            "ignored",
+            "état",
+            transport=httpx.MockTransport(handler),
+            provider="jev",
+        )
+    )
+    assert b'"model"' not in captured["payload"]
 
 
 def test_ask_kev_raises_on_http_error():

@@ -35,6 +35,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=8, help="Nombre de messages repris (défaut 8)")
     parser.add_argument("--url", default=KEV_DEFAULT_URL)
     parser.add_argument("--model", default=KEV_DEFAULT_MODEL)
+    parser.add_argument("--provider", choices=("kev", "jev"), default="kev")
     parser.add_argument("--max-chars", type=int, default=300)
     parser.add_argument("--dry-run", action="store_true", help="Affiche le payload sans appeler Kev")
     args = parser.parse_args()
@@ -50,14 +51,14 @@ def main() -> int:
         print("État vide : rien à envoyer.", file=sys.stderr)
         return 2
 
-    payload = build_payload(state, args.model)
+    payload = build_payload(state, args.model, args.provider)
     print("=== Payload envoyé ===")
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     if args.dry_run:
         return 0
 
     try:
-        data = asyncio.run(ask_kev(args.url, args.model, state))
+        data = asyncio.run(ask_kev(args.url, args.model, state, provider=args.provider))
     except KevError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 1
