@@ -12,13 +12,20 @@ NOUL_THRESHOLDS = (0.25, 0.55, 0.8)
 DEFAULT_IMPORTANCE = 0.5
 
 
-def build_state(conn: sqlite3.Connection, session_id: int, limit: int = 8) -> str:
-    rows = conn.execute(
+def build_state(
+    conn: sqlite3.Connection, session_id: int, limit: int = 8, up_to_id: int | None = None
+) -> str:
+    query = (
         "SELECT m.content, m.role, c.name AS char_name FROM messages m "
-        "LEFT JOIN characters c ON c.id = m.character_id "
-        "WHERE m.session_id = ? ORDER BY m.id DESC LIMIT ?",
-        (session_id, limit),
-    ).fetchall()
+        "LEFT JOIN characters c ON c.id = m.character_id WHERE m.session_id = ?"
+    )
+    params: list = [session_id]
+    if up_to_id is not None:
+        query += " AND m.id <= ?"
+        params.append(up_to_id)
+    query += " ORDER BY m.id DESC LIMIT ?"
+    params.append(limit)
+    rows = conn.execute(query, params).fetchall()
     return "\n".join(
         f"{row['char_name'] or row['role']} : {row['content']}" for row in reversed(rows)
     )

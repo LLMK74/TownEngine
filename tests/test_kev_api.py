@@ -140,6 +140,24 @@ def test_user_message_gets_kev_result(tmp_path):
     assert "Salut" in kev.states[0]
 
 
+def test_kev_state_scoped_to_analyzed_message(tmp_path):
+    client, _, _ = make_client(tmp_path)
+    session_id = make_session(client)
+    send_chat(client, session_id, content="Premier message")
+    send_chat(client, session_id, content="Deuxième message")
+    rows = client.get(f"/api/sessions/{session_id}/messages").json()
+    first_user = next(row for row in rows if row["content"] == "Premier message")
+    last_message = rows[-1]
+
+    first_state = client.get(f"/api/messages/{first_user['id']}/kev").json()["state"]
+    last_state = client.get(f"/api/messages/{last_message['id']}/kev").json()["state"]
+
+    assert "Premier message" in first_state
+    assert "Deuxième message" not in first_state
+    assert "Deuxième message" in last_state
+    assert first_state != last_state
+
+
 def test_chat_succeeds_when_kev_unreachable(tmp_path):
     client, _, _ = make_client(tmp_path, with_kev=False)
     session_id = make_session(client)
