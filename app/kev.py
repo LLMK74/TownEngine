@@ -8,6 +8,8 @@ KEV_DEFAULT_MODEL = "kev-latest"
 LEVELS = ("none", "light", "medium", "strong")
 COMPONENTS = ("dialogue", "scene", "action", "state")
 REPEAT_KEYS = ("scene", "state")
+NOUL_THRESHOLDS = (0.25, 0.55, 0.8)
+DEFAULT_IMPORTANCE = 0.5
 
 
 def build_state(conn: sqlite3.Connection, session_id: int, limit: int = 8) -> str:
@@ -36,7 +38,9 @@ class KevController:
     async def analyze(self, state: str) -> dict:
         return await ask_kev(self.base_url, self.model, state, timeout=self.timeout)
 
-IMPORTANCE_FACTOR = {"none": 0.15, "light": 0.35, "medium": 0.6, "strong": 0.85}
+class KevError(RuntimeError):
+    pass
+
 
 LEVEL_LABELS = {
     "none": "N'utilise pas cette composante.",
@@ -52,45 +56,39 @@ COMPONENT_LABELS = {
 }
 
 
-class KevError(RuntimeError):
-    pass
-
-
-def _level_criteria() -> dict:
-    return {
-        "none": "Aucun besoin",
-        "light": "Un élément secondaire",
-        "medium": "Développement normal",
-        "strong": "Élément central de la réponse",
-    }
+def level_for(value: float | None) -> str:
+    if value is None:
+        return "none"
+    if value < NOUL_THRESHOLDS[0]:
+        return "none"
+    if value < NOUL_THRESHOLDS[1]:
+        return "light"
+    if value < NOUL_THRESHOLDS[2]:
+        return "medium"
+    return "strong"
 
 
 def build_questions() -> dict:
     return {
         "importance": {
-            "type": "choice",
-            "instructions": "Quelle est l'importance narrative du moment qui vient dans la scène ?",
-            "criteria": _level_criteria(),
+            "type": "noul",
+            "instructions": "À quel point ce moment est-il important pour la scène ? 0 = anodin, 1 = décisif.",
         },
         "dialogue": {
-            "type": "choice",
-            "instructions": "Dans sa prochaine réplique, le personnage doit-il parler ?",
-            "criteria": _level_criteria(),
+            "type": "noul",
+            "instructions": "À quel point la prochaine réplique doit-elle contenir du dialogue ? 0 = pas du tout, 1 = élément central.",
         },
         "scene": {
-            "type": "choice",
-            "instructions": "Dans sa prochaine réplique, faut-il décrire le décor ou l'ambiance ?",
-            "criteria": _level_criteria(),
+            "type": "noul",
+            "instructions": "À quel point la prochaine réplique doit-elle décrire le décor ou l'ambiance ? 0 = pas du tout, 1 = élément central.",
         },
         "action": {
-            "type": "choice",
-            "instructions": "Dans sa prochaine réplique, le personnage doit-il accomplir une action physique ?",
-            "criteria": _level_criteria(),
+            "type": "noul",
+            "instructions": "À quel point la prochaine réplique doit-elle contenir une action physique ? 0 = pas du tout, 1 = élément central.",
         },
         "state": {
-            "type": "choice",
-            "instructions": "Dans sa prochaine réplique, faut-il exprimer l'état émotionnel ou physique du personnage ?",
-            "criteria": _level_criteria(),
+            "type": "noul",
+            "instructions": "À quel point la prochaine réplique doit-elle exprimer l'état émotionnel ou physique du personnage ? 0 = pas du tout, 1 = élément central.",
         },
         "reveal": {
             "type": "noul",
@@ -111,28 +109,31 @@ def build_payload(state: str, model: str = KEV_DEFAULT_MODEL) -> dict:
     return {"model": model, "state": state, "questions": build_questions()}
 
 
-def _choice_level(answer: dict) -> str:
-    level = str(answer.get("choice", "")).lower()
-    return level if level in LEVELS else "none"
+def _noul(answer: dict) -> float | None:
+    value = answer.get("noul")
+    if isinstance(value, (int, float)):
+        return round(min(max(float(value), 0.0), 1.0), 2)
+    return None
 
 
 def parse_guidance(data: dict, max_reply_chars: int = 300) -> dict:
     answers = data.get("answers") or {}
-    importance = _choice_level(answers.get("importance") or {})
-    if importance == "none":
-        importance = "medium"
+    importance_value = _noul(answers.get("importance") or {})
+    if importance_value is None:
+        importance_value = DEFAULT_IMPORTANCE
     components: dict[str, dict] = {}
     for name in COMPONENTS:
-        components[name] = {"level": _choice_level(answers.get(name) or {})}
+        value = _noul(answers.get(name) or {})
+        components[name] = {"level": level_for(value), "value": value, "repeat": None}
     for name in REPEAT_KEYS:
-        value = (answers.get(f"{name}_repeat") or {}).get("noul")
-        components[name]["repeat"] = round(float(value), 2) if isinstance(value, (int, float)) else None
-    reveal = (answers.get("reveal") or {}).get("noul")
-    target = round(max_reply_chars * IMPORTANCE_FACTOR[importance])
+        components[name]["repeat"] = _noul(answers.get(f"{name}_repeat") or {})
+    reveal = _noul(answers.get("reveal") or {})
+    target = round(max_reply_chars * (0.15 + 0.7 * importance_value))
     return {
-        "importance": importance,
+        "importance": level_for(importance_value),
+        "importance_value": importance_value,
         "components": components,
-        "reveal": round(float(reveal), 2) if isinstance(reveal, (int, float)) else None,
+        "reveal": reveal,
         "target_chars": target,
         "max_chars": min(round(target * 1.6), max_reply_chars),
         "usage": data.get("usage"),
