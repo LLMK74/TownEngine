@@ -20,6 +20,7 @@ KEV_RESPONSE = {
         "scene": {"type": "choice", "choice": "medium"},
         "action": {"type": "choice", "choice": "light"},
         "state": {"type": "choice", "choice": "none"},
+        "reveal": {"type": "noul", "noul": 0.75},
         "scene_repeat": {"type": "noul", "noul": 0.91},
         "state_repeat": {"type": "noul", "noul": 0.2},
     },
@@ -36,6 +37,7 @@ def test_build_questions_covers_components():
         "scene",
         "action",
         "state",
+        "reveal",
         "scene_repeat",
         "state_repeat",
     }
@@ -57,6 +59,7 @@ def test_parse_guidance_normalizes_answers():
     assert guidance["components"]["dialogue"]["level"] == "strong"
     assert guidance["components"]["scene"] == {"level": "medium", "repeat": 0.91}
     assert guidance["components"]["state"] == {"level": "none", "repeat": 0.2}
+    assert guidance["reveal"] == 0.75
     assert guidance["target_chars"] == 180
     assert guidance["max_chars"] == 288
     assert guidance["latency_ms"] == 554.6
@@ -67,6 +70,7 @@ def test_parse_guidance_tolerates_missing_answers():
     assert guidance["importance"] == "medium"
     assert all(c["level"] == "none" for c in guidance["components"].values())
     assert guidance["components"]["scene"]["repeat"] is None
+    assert guidance["reveal"] is None
     assert guidance["target_chars"] == 180
 
 
@@ -82,6 +86,7 @@ def test_guidance_text_rules():
     assert "Dialogue : Élément central" in text
     assert "Décor : Développe normalement. Sans répéter" in text
     assert "État du personnage : N'utilise pas cette composante." in text
+    assert "Information nouvelle : apporte-en une" in text
     assert "vise environ 180 caractères" in text
     assert "Ne remplis pas le budget" in text
 

@@ -69,36 +69,40 @@ def build_questions() -> dict:
     return {
         "importance": {
             "type": "choice",
-            "instructions": "Quelle est l'importance narrative de ce moment de la scène ?",
+            "instructions": "Quelle est l'importance narrative du moment qui vient dans la scène ?",
             "criteria": _level_criteria(),
         },
         "dialogue": {
             "type": "choice",
-            "instructions": "Le personnage doit-il parler dans sa prochaine réplique ?",
+            "instructions": "Dans sa prochaine réplique, le personnage doit-il parler ?",
             "criteria": _level_criteria(),
         },
         "scene": {
             "type": "choice",
-            "instructions": "Faut-il décrire le décor ou l'ambiance ?",
+            "instructions": "Dans sa prochaine réplique, faut-il décrire le décor ou l'ambiance ?",
             "criteria": _level_criteria(),
         },
         "action": {
             "type": "choice",
-            "instructions": "Le personnage doit-il accomplir une action physique ?",
+            "instructions": "Dans sa prochaine réplique, le personnage doit-il accomplir une action physique ?",
             "criteria": _level_criteria(),
         },
         "state": {
             "type": "choice",
-            "instructions": "Faut-il exprimer l'état émotionnel ou physique du personnage ?",
+            "instructions": "Dans sa prochaine réplique, faut-il exprimer l'état émotionnel ou physique du personnage ?",
             "criteria": _level_criteria(),
+        },
+        "reveal": {
+            "type": "noul",
+            "instructions": "La prochaine réplique doit-elle apporter une information nouvelle (révélation, décision, découverte) ?",
         },
         "scene_repeat": {
             "type": "noul",
-            "instructions": "Décrire le décor maintenant répéterait-il ce qui a déjà été établi sans évolution ?",
+            "instructions": "Décrire le décor dans la prochaine réplique répéterait-il ce qui a déjà été établi sans évolution ?",
         },
         "state_repeat": {
             "type": "noul",
-            "instructions": "Exprimer l'état du personnage répéterait-il quelque chose de déjà connu sans évolution ?",
+            "instructions": "Exprimer l'état du personnage dans la prochaine réplique répéterait-il quelque chose de déjà connu sans évolution ?",
         },
     }
 
@@ -123,10 +127,12 @@ def parse_guidance(data: dict, max_reply_chars: int = 300) -> dict:
     for name in REPEAT_KEYS:
         value = (answers.get(f"{name}_repeat") or {}).get("noul")
         components[name]["repeat"] = round(float(value), 2) if isinstance(value, (int, float)) else None
+    reveal = (answers.get("reveal") or {}).get("noul")
     target = round(max_reply_chars * IMPORTANCE_FACTOR[importance])
     return {
         "importance": importance,
         "components": components,
+        "reveal": round(float(reveal), 2) if isinstance(reveal, (int, float)) else None,
         "target_chars": target,
         "max_chars": min(round(target * 1.6), max_reply_chars),
         "usage": data.get("usage"),
@@ -145,6 +151,12 @@ def guidance_text(guidance: dict) -> str:
         lines.append(line)
     if all(guidance["components"][name]["level"] == "none" for name in COMPONENTS):
         lines.append("Aucune composante nécessaire : une réplique minimale convient.")
+    reveal = guidance.get("reveal")
+    if reveal is not None:
+        if reveal >= 0.6:
+            lines.append("Information nouvelle : apporte-en une (révélation, décision, découverte).")
+        else:
+            lines.append("Information nouvelle : pas nécessaire.")
     lines.append(
         f"Longueur : vise environ {guidance['target_chars']} caractères "
         f"(maximum {guidance['max_chars']}). Ne remplis pas le budget : une réponse "

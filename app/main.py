@@ -1252,11 +1252,15 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
         now = clock.now()
         author_id = persona["id"] if payload.role == "user" and persona is not None else None
-        conn.execute(
+        cursor = conn.execute(
             "INSERT INTO messages (session_id, timestamp_world, role, content, character_id) VALUES (?, ?, ?, ?, ?)",
             (payload.session_id, now.isoformat(timespec="minutes"), payload.role, payload.content, author_id),
         )
         conn.commit()
+        try:
+            await run_kev_analysis(cursor.lastrowid, payload.session_id)
+        except Exception:
+            pass
 
         async def event_stream():
             saved: list[dict] = []
