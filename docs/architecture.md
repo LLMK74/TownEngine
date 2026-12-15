@@ -63,6 +63,7 @@ existantes). Toute nouvelle colonne doit passer par `MIGRATION_COLUMNS`.
 | `designer.py` | `DESIGNER_VERSION` = 1 | 2 (recherche puis création) | complète un personnage depuis des gros traits : description, personnalité, intro au journal, domicile (créé si besoin), schedules, relations, notes belief/goal ; réutilise `apply_mutation`. `POST /api/characters/{id}/adapt` réutilise le même moteur pour adapter un personnage existant |
 | `skip.py` | — | 1 par skip | résumés local/global + détection de co-présences (seuil 15 min) |
 | `prompt.py` | — | — | prompt système par personnage : traits groupés par kind, bloc « Comment incarner » (tendances de fond, buts latents), relations, emploi du temps (temps in-world), situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final) ; budget de contexte (`max_context_tokens`, `recent_budget_tokens`) |
+| `kev.py` | — | 1 par réplique assistant | contrôleur narratif (débug) : après chaque réplique, interroge l'API Kev (`/v1/systemone`, config `kev.url`/`kev.model`) — importance du moment, 4 composantes (dialogue / scène / action / état) en niveaux, risques de répétition (`noul`) ; dérive en Python la longueur cible (plafond, pas objectif) ; résultat stocké dans `kev_results`, consultable via bouton 🧭 sur les bulles assistant (popup) ou `python tools/kev_debug.py --state "…"` ; l'échec Kev n'interrompt jamais le chat |
 
 Robustesse commune : JSON tolérant (regex `\{.*\}`), fallback déterministe, mutations invalides
 **tracées** (journal + réponse `rejected` avec raison), jamais d'exception silencieuse.
@@ -91,6 +92,8 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 | `POST /api/sessions/{id}/transition` | termine la scène (extraction optionnelle) et ouvre la suivante (lieu + participants) |
 | `GET /api/sessions/{id}` · `/characters` (GET/POST/DELETE) · `/messages` | session |
 | `PUT/DELETE /api/messages/{id}` | édition / suppression d'un message du transcript |
+| `GET /api/messages/{id}/kev` | résultat de l'analyse Kev d'un message (404 si pas encore analysé) |
+| `POST /api/messages/{id}/kev` | (re)lance l'analyse Kev d'un message |
 | `POST /api/sessions/{id}/replay` | rejoue : supprime les réponses assistant après le dernier message et les régénère (SSE, horloge inchangée) |
 | `POST /api/chat` | tour de jeu (SSE : `char_start`/`delta`/`done`/`error`, `advance_minutes`) |
 | `POST /api/skip/local` · `/api/skip/global` | simulation temporelle (SSE avec `status` par phase, librarian dans le stream) |

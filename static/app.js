@@ -37,15 +37,24 @@ function addMessage(role, content, timestamp, charName, charId, msgId = null) {
   body.className = "msg-body";
   body.textContent = content;
   div.append(meta, body);
-  if (msgId != null) div.append(buildMsgActions(div, body, msgId));
+  if (msgId != null) div.append(buildMsgActions(div, body, msgId, role));
   messagesEl.appendChild(div);
   div.scrollIntoView({ block: "end" });
   return body;
 }
 
-function buildMsgActions(div, body, msgId) {
+function buildMsgActions(div, body, msgId, role) {
   const actions = document.createElement("span");
   actions.className = "msg-actions";
+  if (role === "assistant") {
+    const kev = document.createElement("button");
+    kev.type = "button";
+    kev.className = "msg-btn";
+    kev.textContent = "🧭";
+    kev.title = "Analyse Kev";
+    kev.addEventListener("click", () => openKevPopup(msgId));
+    actions.append(kev);
+  }
   const edit = document.createElement("button");
   edit.type = "button";
   edit.className = "msg-btn";
@@ -65,6 +74,79 @@ function buildMsgActions(div, body, msgId) {
   actions.append(edit, del);
   return actions;
 }
+
+async function openKevPopup(msgId) {
+  $("kev-modal").classList.remove("hidden");
+  const rerun = $("kev-rerun");
+  rerun.dataset.msgId = msgId;
+  const body = $("kev-body");
+  body.textContent = "Chargement…";
+  const res = await fetch(`/api/messages/${msgId}/kev`);
+  if (res.status === 404) {
+    body.textContent = "Ce message n'a pas encore été analysé.";
+    return;
+  }
+  if (!res.ok) {
+    body.textContent = "Erreur lors de la récupération de l'analyse.";
+    return;
+  }
+  const data = await res.json();
+  body.innerHTML = "";
+  body.append(renderKev(data));
+}
+
+function renderKev(data) {
+  const container = document.createElement("div");
+  const guidance = data.normalized;
+  const lines = [`Importance : ${guidance.importance}`];
+  for (const [name, comp] of Object.entries(guidance.components)) {
+    let line = `${name} : ${comp.level}`;
+    if (comp.repeat != null) line += ` (répétition ${comp.repeat})`;
+    lines.push(line);
+  }
+  lines.push(
+    `Longueur : ${guidance.target_chars} caractères visés (max ${guidance.max_chars})`,
+    `Latence : ${guidance.latency_ms ?? "?"} ms`
+  );
+  for (const line of lines) {
+    const p = document.createElement("p");
+    p.textContent = line;
+    container.append(p);
+  }
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Réponse brute";
+  const pre = document.createElement("pre");
+  pre.textContent = JSON.stringify(data.result, null, 2);
+  details.append(summary, pre);
+  container.append(details);
+  return container;
+}
+
+$("kev-cancel").addEventListener("click", () => {
+  $("kev-modal").classList.add("hidden");
+});
+
+$("kev-modal").addEventListener("click", (event) => {
+  if (event.target === $("kev-modal")) {
+    $("kev-modal").classList.add("hidden");
+  }
+});
+
+$("kev-rerun").addEventListener("click", async () => {
+  const msgId = $("kev-rerun").dataset.msgId;
+  if (!msgId) return;
+  const body = $("kev-body");
+  body.textContent = "Analyse en cours…";
+  const res = await fetch(`/api/messages/${msgId}/kev`, { method: "POST" });
+  if (!res.ok) {
+    body.textContent = "Analyse impossible (Kev injoignable ?)";
+    return;
+  }
+  const data = await res.json();
+  body.innerHTML = "";
+  body.append(renderKev(data));
+});
 
 function startMessageEdit(body, msgId) {
   const original = body.textContent;

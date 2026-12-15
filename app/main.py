@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sqlite3
 from pathlib import Path
@@ -22,6 +23,7 @@ from .designer import (
     parse_notes,
 )
 from .kobold import LLMClient, LLMError
+from .kev import KevController, KevError, build_state, parse_guidance
 from .librarian import extract as librarian_extract
 from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
 from .prompt import (
@@ -215,6 +217,19 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     open_world_file(config.base_dir / registry["worlds"][registry["current"]], registry["current"])
     app.state.config = config
     app.state.llm = llm or LLMClient(config.llm_url, config.llm_model)
+    app.state.kev = KevController(config.kev_url, config.kev_model)
+
+    async def run_kev_analysis(message_id: int, session_id: int) -> dict:
+        state = build_state(conn, session_id)
+        data = await app.state.kev.analyze(state)
+        now = clock.now().isoformat(timespec="minutes")
+        conn.execute(
+            "INSERT OR REPLACE INTO kev_results "
+            "(message_id, session_id, state_text, response_json, created_at) VALUES (?, ?, ?, ?, ?)",
+            (message_id, session_id, state, json.dumps(data), now),
+        )
+        conn.commit()
+        return data
 
     def world_rules() -> str:
         row = conn.execute("SELECT content FROM world_rules WHERE id = 1").fetchone()
@@ -1191,6 +1206,43 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     "char_name": responder["name"],
                 }
             )
+            try:
+                await run_kev_analysis(cursor.lastrowid, session_id)
+            except Exception:
+                pass
+
+    @app.get("/api/messages/{message_id}/kev")
+    def get_kev_result(message_id: int):
+        row = conn.execute(
+            "SELECT * FROM kev_results WHERE message_id = ?", (message_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Ce message n'a pas encore été analysé")
+        data = json.loads(row["response_json"])
+        return {
+            "message_id": message_id,
+            "state": row["state_text"],
+            "normalized": parse_guidance(data, config.max_reply_chars),
+            "result": data,
+            "created_at": row["created_at"],
+        }
+
+    @app.post("/api/messages/{message_id}/kev")
+    async def analyze_message_kev(message_id: int):
+        msg = conn.execute(
+            "SELECT session_id FROM messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        if msg is None:
+            raise HTTPException(404, "Message inconnu")
+        try:
+            data = await run_kev_analysis(message_id, msg["session_id"])
+        except KevError as exc:
+            raise HTTPException(502, f"Kev injoignable : {exc}")
+        return {
+            "message_id": message_id,
+            "normalized": parse_guidance(data, config.max_reply_chars),
+            "result": data,
+        }
 
     @app.post("/api/chat")
     async def chat(payload: ChatIn):
