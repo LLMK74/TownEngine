@@ -217,7 +217,9 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     open_world_file(config.base_dir / registry["worlds"][registry["current"]], registry["current"])
     app.state.config = config
     app.state.llm = llm or LLMClient(config.llm_url, config.llm_model)
-    app.state.kev = KevController(config.kev_url, config.kev_model, provider=config.kev_provider)
+    app.state.kev = KevController(
+        config.kev_url, config.kev_model, timeout=config.kev_timeout, provider=config.kev_provider
+    )
 
     async def run_kev_analysis(message_id: int, session_id: int) -> dict:
         state = build_state(conn, session_id, up_to_id=message_id)

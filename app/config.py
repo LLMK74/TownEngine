@@ -12,7 +12,7 @@ DEFAULTS = {
         "chars_per_token": 4,
         "max_reply_chars": 300,
     },
-    "kev": {"provider": "kev", "url": "http://127.0.0.1:8008", "model": "kev-latest"},
+    "kev": {"provider": "kev", "url": "http://127.0.0.1:8008", "model": "kev-latest", "timeout": 15},
 }
 
 
@@ -32,6 +32,7 @@ class Config:
     kev_url: str = "http://127.0.0.1:8008"
     kev_model: str = "kev-latest"
     kev_provider: str = "kev"
+    kev_timeout: float = 15.0
 
     @property
     def db_path(self) -> Path:
@@ -77,4 +78,5 @@ def load_config(path: Path | None = None) -> Config:
         kev_url=data["kev"]["url"].rstrip("/"),
         kev_model=data["kev"]["model"],
         kev_provider=data["kev"]["provider"],
+        kev_timeout=float(data["kev"]["timeout"]),
     )
