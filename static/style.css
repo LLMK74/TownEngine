@@ -664,3 +664,13 @@ textarea, input, select, button {
   z-index: 2;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, .15);
 }
+
+.kev-body p {
+  margin: 4px 0;
+}
+
+.kev-body pre {
+  max-height: 240px;
+  overflow: auto;
+  font-size: 12px;
+}

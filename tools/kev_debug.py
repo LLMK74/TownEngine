@@ -1,5 +1,4 @@
 import argparse
-import asyncio
 import json
 import sqlite3
 import sys
@@ -13,6 +12,7 @@ from app.kev import (
     KevError,
     ask_kev,
     build_payload,
+    build_state,
     guidance_text,
     parse_guidance,
 )
@@ -22,19 +22,9 @@ def state_from_db(db_path: str, session_id: int, limit: int = 8) -> str:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        rows = conn.execute(
-            "SELECT m.role, m.content, c.name AS char_name FROM messages m "
-            "LEFT JOIN characters c ON c.id = m.character_id "
-            "WHERE m.session_id = ? ORDER BY m.id DESC LIMIT ?",
-            (session_id, limit),
-        ).fetchall()
+        return build_state(conn, session_id, limit)
     finally:
         conn.close()
-    lines = []
-    for row in reversed(rows):
-        author = row["char_name"] or row["role"]
-        lines.append(f"{author} : {row['content']}")
-    return "\n".join(lines)
 
 
 def main() -> int:

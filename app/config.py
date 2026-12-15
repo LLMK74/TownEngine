@@ -12,6 +12,7 @@ DEFAULTS = {
         "chars_per_token": 4,
         "max_reply_chars": 300,
     },
+    "kev": {"url": "http://127.0.0.1:8008", "model": "kev-latest"},
 }
 
 
@@ -28,6 +29,8 @@ class Config:
     base_dir: Path
     max_context_tokens: int = 24576
     max_reply_chars: int = 300
+    kev_url: str = "http://127.0.0.1:8008"
+    kev_model: str = "kev-latest"
 
     @property
     def db_path(self) -> Path:
@@ -70,4 +73,6 @@ def load_config(path: Path | None = None) -> Config:
         base_dir=base_dir,
         max_context_tokens=int(data["context"]["max_context_tokens"]),
         max_reply_chars=int(data["context"]["max_reply_chars"]),
+        kev_url=data["kev"]["url"].rstrip("/"),
+        kev_model=data["kev"]["model"],
     )

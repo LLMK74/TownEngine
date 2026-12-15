@@ -1,3 +1,5 @@
+import sqlite3
+
 import httpx
 
 KEV_DEFAULT_URL = "http://127.0.0.1:8008"
@@ -6,6 +8,33 @@ KEV_DEFAULT_MODEL = "kev-latest"
 LEVELS = ("none", "light", "medium", "strong")
 COMPONENTS = ("dialogue", "scene", "action", "state")
 REPEAT_KEYS = ("scene", "state")
+
+
+def build_state(conn: sqlite3.Connection, session_id: int, limit: int = 8) -> str:
+    rows = conn.execute(
+        "SELECT m.content, m.role, c.name AS char_name FROM messages m "
+        "LEFT JOIN characters c ON c.id = m.character_id "
+        "WHERE m.session_id = ? ORDER BY m.id DESC LIMIT ?",
+        (session_id, limit),
+    ).fetchall()
+    return "\n".join(
+        f"{row['char_name'] or row['role']} : {row['content']}" for row in reversed(rows)
+    )
+
+
+class KevController:
+    def __init__(
+        self,
+        base_url: str = KEV_DEFAULT_URL,
+        model: str = KEV_DEFAULT_MODEL,
+        timeout: float = 15.0,
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.timeout = timeout
+
+    async def analyze(self, state: str) -> dict:
+        return await ask_kev(self.base_url, self.model, state, timeout=self.timeout)
 
 IMPORTANCE_FACTOR = {"none": 0.15, "light": 0.35, "medium": 0.6, "strong": 0.85}
 
