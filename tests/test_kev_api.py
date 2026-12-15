@@ -9,11 +9,12 @@ from app.main import create_app
 KEV_RESPONSE = {
     "model": "kev-latest",
     "answers": {
-        "importance": {"type": "choice", "choice": "medium"},
-        "dialogue": {"type": "choice", "choice": "strong"},
-        "scene": {"type": "choice", "choice": "none"},
-        "action": {"type": "choice", "choice": "light"},
-        "state": {"type": "choice", "choice": "none"},
+        "importance": {"type": "noul", "noul": 0.5},
+        "dialogue": {"type": "noul", "noul": 0.85},
+        "scene": {"type": "noul", "noul": 0.4},
+        "action": {"type": "noul", "noul": 0.3},
+        "state": {"type": "noul", "noul": 0.1},
+        "reveal": {"type": "noul", "noul": 0.75},
         "scene_repeat": {"type": "noul", "noul": 0.91},
         "state_repeat": {"type": "noul", "noul": 0.2},
     },
@@ -103,7 +104,7 @@ def test_chat_stores_kev_analysis_after_reply(tmp_path):
     assert result is not None
     assert result["message_id"] == assistant_id
     assert "Mira" in result["state"] or "Salut" in result["state"]
-    assert result["normalized"]["importance"] == "medium"
+    assert result["normalized"]["importance"] == "light"
     assert result["normalized"]["components"]["dialogue"]["level"] == "strong"
     assert result["normalized"]["components"]["scene"]["repeat"] == 0.91
     assert len(kev.states) == 2
@@ -117,7 +118,7 @@ def test_post_reruns_analysis_and_get_returns_it(tmp_path):
 
     rerun = client.post(f"/api/messages/{assistant_id}/kev")
     assert rerun.status_code == 200
-    assert rerun.json()["normalized"]["target_chars"] == 180
+    assert rerun.json()["normalized"]["target_chars"] == 150
 
     stored = client.get(f"/api/messages/{assistant_id}/kev")
     assert stored.status_code == 200
