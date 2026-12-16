@@ -25,7 +25,9 @@ from .designer import (
 from .kobold import LLMClient, LLMError
 from .kev import KevController, KevError, build_state, guidance_text, parse_guidance
 from .variation import build_variation_notice
+from .librarian import apply_proposals as librarian_apply
 from .librarian import extract as librarian_extract
+from .librarian import propose as librarian_propose
 from .mutator import apply_mutation, build_mutator_messages, parse_mutation_list, record_rejected
 from .prompt import (
     build_llm_messages,
@@ -985,6 +987,44 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(502, f"LLM injoignable : {exc}")
         return result
 
+    @app.post("/api/sessions/{session_id}/extract/propose")
+    async def propose_extraction(session_id: int):
+        session = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session inconnue")
+        try:
+            proposals = await librarian_propose(conn, app.state.llm, session_id, config.llm_model)
+        except LLMError as exc:
+            raise HTTPException(502, f"LLM injoignable : {exc}")
+        return proposals
+
+    @app.post("/api/sessions/{session_id}/extract/apply")
+    async def apply_extraction(session_id: int, proposals: dict):
+        session = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session inconnue")
+        proposals["session_id"] = session_id
+        return librarian_apply(conn, proposals)
+
+    @app.get("/api/sessions/{session_id}/debug/prompt")
+    async def debug_prompt(session_id: int):
+        participants, persona, responders, scene_location = _scene_setup(session_id)
+        prompts = [
+            {
+                "character": responder["name"],
+                "character_id": responder["id"],
+                "system_prompt": build_responder_prompt(
+                    responder, session_id, participants, persona, scene_location
+                ),
+            }
+            for responder in responders
+        ]
+        return {
+            "session_id": session_id,
+            "world_time": clock.now().isoformat(timespec="minutes"),
+            "prompts": prompts,
+        }
+
     @app.get("/api/interactions")
     async def list_interactions(limit: int = 30):
         rows = conn.execute(
@@ -1012,8 +1052,11 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             collected: list[str] = []
             yield sse({"type": "start", "world_time": iso_minutes(t0)})
             yield sse({"type": "status", "text": "Extraction des faits de la discussion…"})
+            proposals = None
             try:
-                await librarian_extract(conn, app.state.llm, payload.session_id, config.llm_model)
+                proposals = await librarian_propose(
+                    conn, app.state.llm, payload.session_id, config.llm_model
+                )
             except Exception:
                 pass
             yield sse({"type": "status", "text": "Simulation des déplacements…"})
@@ -1044,6 +1087,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     "type": "done",
                     "message": {"timestamp_world": iso_minutes(t1), "role": "narrator", "content": label},
                     "world_time": iso_minutes(t1),
+                    "proposals": [proposals] if proposals else [],
                 }
             )
 
@@ -1063,9 +1107,14 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             collected: list[str] = []
             yield sse({"type": "start", "world_time": iso_minutes(t0)})
             yield sse({"type": "status", "text": "Extraction des faits de toutes les sessions…"})
+            all_proposals: list[dict] = []
             for session in conn.execute("SELECT id FROM sessions").fetchall():
                 try:
-                    await librarian_extract(conn, app.state.llm, session["id"], config.llm_model)
+                    proposals = await librarian_propose(
+                        conn, app.state.llm, session["id"], config.llm_model
+                    )
+                    if proposals["processed"]:
+                        all_proposals.append(proposals)
                 except Exception:
                     pass
             yield sse({"type": "status", "text": "Simulation des déplacements du monde…"})
@@ -1116,6 +1165,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     "message": {"timestamp_world": iso_minutes(t1), "role": "narrator", "content": label},
                     "world_time": iso_minutes(t1),
                     "interactions": recorded,
+                    "proposals": all_proposals,
                 }
             )
 
@@ -1141,6 +1191,51 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         )
         return participants, persona, responders, scene_location
 
+    def build_responder_prompt(
+        responder: sqlite3.Row,
+        session_id: int,
+        participants: list,
+        persona: sqlite3.Row | None,
+        scene_location: str | None,
+    ) -> str:
+        variation_notice = None
+        if config.variation_enabled:
+            recent = conn.execute(
+                "SELECT content FROM messages WHERE session_id = ? AND character_id = ? "
+                "AND role = 'assistant' ORDER BY id DESC LIMIT 3",
+                (session_id, responder["id"]),
+            ).fetchall()
+            variation_notice = build_variation_notice(
+                [row["content"] for row in reversed(recent)]
+            )
+        kev_guide = None
+        if config.kev_guide:
+            row = conn.execute(
+                "SELECT kr.response_json FROM kev_results kr "
+                "JOIN messages m ON m.id = kr.message_id "
+                "WHERE kr.session_id = ? AND m.role IN ('user', 'narrator') "
+                "ORDER BY m.id DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+            if row:
+                try:
+                    kev_guide = guidance_text(parse_guidance(json.loads(row["response_json"])))
+                except (ValueError, KeyError, TypeError):
+                    kev_guide = None
+        return build_system_prompt(
+            conn,
+            responder,
+            clock.now(),
+            world_rules(),
+            session_id=session_id,
+            scene=participants,
+            persona=persona,
+            scene_location=scene_location,
+            max_reply_chars=config.max_reply_chars,
+            variation_notice=variation_notice,
+            kev_guide=kev_guide,
+        )
+
     async def respond_stream(
         session_id: int,
         participants: list,
@@ -1151,42 +1246,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     ):
         participant_names = [p["name"] for p in participants]
         for responder in responders:
-            variation_notice = None
-            if config.variation_enabled:
-                recent = conn.execute(
-                    "SELECT content FROM messages WHERE session_id = ? AND character_id = ? "
-                    "AND role = 'assistant' ORDER BY id DESC LIMIT 3",
-                    (session_id, responder["id"]),
-                ).fetchall()
-                variation_notice = build_variation_notice(
-                    [row["content"] for row in reversed(recent)]
-                )
-            kev_guide = None
-            if config.kev_guide:
-                row = conn.execute(
-                    "SELECT kr.response_json FROM kev_results kr "
-                    "JOIN messages m ON m.id = kr.message_id "
-                    "WHERE kr.session_id = ? AND m.role IN ('user', 'narrator') "
-                    "ORDER BY m.id DESC LIMIT 1",
-                    (session_id,),
-                ).fetchone()
-                if row:
-                    try:
-                        kev_guide = guidance_text(parse_guidance(json.loads(row["response_json"])))
-                    except (ValueError, KeyError, TypeError):
-                        kev_guide = None
-            system_prompt = build_system_prompt(
-                conn,
-                responder,
-                clock.now(),
-                world_rules(),
-                session_id=session_id,
-                scene=participants,
-                persona=persona,
-                scene_location=scene_location,
-                max_reply_chars=config.max_reply_chars,
-                variation_notice=variation_notice,
-                kev_guide=kev_guide,
+            system_prompt = build_responder_prompt(
+                responder, session_id, participants, persona, scene_location
             )
             llm_messages = build_llm_messages(
                 conn,

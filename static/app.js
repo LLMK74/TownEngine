@@ -1355,17 +1355,18 @@ async function runExtraction() {
   $("end-scene-btn").disabled = true;
   $("session-status").textContent = "Extraction en cours…";
   try {
-    const res = await fetch(`/api/sessions/${sessionId}/extract`, { method: "POST" });
+    const res = await fetch(`/api/sessions/${sessionId}/extract/propose`, { method: "POST" });
     if (!res.ok) {
       const detail = (await res.json()).detail || res.statusText;
       $("session-status").textContent = `⚠️ Extraction : ${detail}`;
       return false;
     }
-    const data = await res.json();
-    const rejected = data.mutations_rejected ? `, ${data.mutations_rejected} rejetée(s)` : "";
-    $("session-status").textContent = `Extraction : ${data.interactions} échange(s), ${data.events} fait(s), ${data.mutations || 0} mutation(s)${rejected} (${data.processed} message(s) analysés).`;
-    await loadEvents();
-    return true;
+    const proposals = await res.json();
+    if (!proposals.processed) {
+      $("session-status").textContent = "Rien de nouveau à extraire.";
+      return true;
+    }
+    return await openReviewModal([proposals]);
   } catch (err) {
     $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
     return false;
@@ -1376,6 +1377,277 @@ async function runExtraction() {
 }
 
 $("extract-btn").addEventListener("click", runExtraction);
+
+const MUTATION_TEMPLATES = {
+  schedule_add: { kind: "schedule_add", character: "", days: "lun,mar", start_time: "09:00", end_time: "17:00", location: "" },
+  schedule_remove: { kind: "schedule_remove", schedule_id: 0 },
+  location_move: { kind: "location_move", character: "", location: "", note: "" },
+  location_create: { kind: "location_create", name: "", parent: "", description: "" },
+  trait_add: { kind: "trait_add", character: "", trait: "", note_kind: "state" },
+  relation_update: { kind: "relation_update", characters: ["", ""], status: "", note: "" },
+};
+
+let reviewEnvelopes = [];
+let reviewResolve = null;
+
+function reviewInput(value, placeholder, onInput) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = value == null ? "" : value;
+  if (placeholder) input.placeholder = placeholder;
+  if (onInput) input.addEventListener("input", (e) => onInput(e.target.value));
+  return input;
+}
+
+function reviewField(label, input) {
+  const wrap = document.createElement("label");
+  wrap.className = "review-field";
+  const span = document.createElement("span");
+  span.textContent = label;
+  wrap.append(span, input);
+  return wrap;
+}
+
+function reviewRow(onDelete) {
+  const card = document.createElement("div");
+  card.className = "review-item";
+  const fields = document.createElement("div");
+  fields.className = "review-fields";
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "msg-btn";
+  del.textContent = "🗑";
+  del.title = "Retirer";
+  del.addEventListener("click", onDelete);
+  card.append(fields, del);
+  return { card, fields };
+}
+
+function reviewSection(title, rows) {
+  const box = document.createElement("div");
+  box.className = "review-section";
+  const h = document.createElement("h4");
+  h.textContent = title;
+  box.append(h, ...rows);
+  return box;
+}
+
+function openReviewModal(envelopes) {
+  reviewEnvelopes = JSON.parse(JSON.stringify(envelopes));
+  const body = $("review-body");
+  body.innerHTML = "";
+  for (const env of reviewEnvelopes) {
+    env._mutationInputs = [];
+    const box = document.createElement("div");
+    box.className = "review-session";
+    if (reviewEnvelopes.length > 1) {
+      const h = document.createElement("h4");
+      h.textContent = `Session #${env.session_id}`;
+      box.append(h);
+    }
+
+    const interactionRows = env.interactions.map((item) => {
+      const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+      fields.append(
+        reviewField("Qui", reviewInput((item.characters || []).join(", "), "Nom1, Nom2", (v) => { item.characters = v.split(",").map((s) => s.trim()).filter(Boolean); })),
+        reviewField("Lieu", reviewInput(item.location, "lieu", (v) => { item.location = v; })),
+        reviewField("Début", reviewInput(item.start, "AAAA-MM-JJTHH:MM", (v) => { item.start = v; })),
+        reviewField("Fin", reviewInput(item.end, null, (v) => { item.end = v; })),
+        reviewField("Importance", reviewInput(item.importance, "1-3", (v) => { item.importance = Number(v) || 1; })),
+        reviewField("Résumé", reviewInput(item.summary, "résumé", (v) => { item.summary = v; }))
+      );
+      return card;
+    });
+    if (interactionRows.length) box.append(reviewSection("Interactions", interactionRows));
+
+    const eventRows = env.events.map((item) => {
+      const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+      fields.append(
+        reviewField("Qui", reviewInput((item.characters || []).join(", "), "Nom", (v) => { item.characters = v.split(",").map((s) => s.trim()).filter(Boolean); })),
+        reviewField("Début", reviewInput(item.start, null, (v) => { item.start = v; })),
+        reviewField("Fin", reviewInput(item.end, null, (v) => { item.end = v; })),
+        reviewField("Importance", reviewInput(item.importance, "1-3", (v) => { item.importance = Number(v) || 1; })),
+        reviewField("Fait", reviewInput(item.summary, "résumé", (v) => { item.summary = v; }))
+      );
+      return card;
+    });
+    if (eventRows.length) box.append(reviewSection("Faits", eventRows));
+
+    const noteRows = env.notes.map((item) => {
+      const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+      const kind = document.createElement("select");
+      for (const k of ["state", "belief", "goal"]) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = k;
+        kind.append(opt);
+      }
+      kind.value = item.kind || "state";
+      kind.addEventListener("change", () => { item.kind = kind.value; });
+      fields.append(
+        reviewField("Pers.", reviewInput(item.character, "Nom", (v) => { item.character = v; })),
+        reviewField("Type", kind),
+        reviewField("Contenu", reviewInput(item.content, "texte", (v) => { item.content = v; }))
+      );
+      return card;
+    });
+    env._noteRows = noteRows;
+    env._noteBox = reviewSection("Notes", noteRows);
+    box.append(env._noteBox);
+
+    const mutationRows = env.mutations.map((item) => {
+      const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+      const ta = document.createElement("textarea");
+      ta.rows = 4;
+      ta.value = JSON.stringify(item, null, 2);
+      env._mutationInputs.push({ item, ta });
+      fields.append(reviewField("JSON", ta));
+      return card;
+    });
+    env._mutationBox = reviewSection("Mutations", mutationRows);
+    box.append(env._mutationBox);
+
+    body.append(box);
+  }
+  $("review-modal").classList.remove("hidden");
+  return new Promise((resolve) => { reviewResolve = resolve; });
+}
+
+function closeReviewModal(result) {
+  $("review-modal").classList.add("hidden");
+  if (reviewResolve) {
+    reviewResolve(result);
+    reviewResolve = null;
+  }
+  reviewEnvelopes = [];
+}
+
+async function submitReview(discard) {
+  const envelopes = reviewEnvelopes;
+  closeReviewModal(!discard);
+  for (const env of envelopes) {
+    if (discard) {
+      env.interactions = [];
+      env.events = [];
+      env.notes = [];
+      env.mutations = [];
+    } else {
+      env.interactions = (env.interactions || []).filter((i) => !i._deleted && (i.summary || "").trim());
+      env.events = (env.events || []).filter((i) => !i._deleted && (i.summary || "").trim());
+      env.notes = (env.notes || []).filter((i) => !i._deleted && (i.content || "").trim());
+      const mutations = [];
+      for (const { item, ta } of env._mutationInputs || []) {
+        if (item._deleted) continue;
+        try {
+          const parsed = JSON.parse(ta.value);
+          if (parsed && typeof parsed === "object" && parsed.kind) mutations.push(parsed);
+        } catch {
+          $("session-status").textContent = "⚠️ Revue : JSON de mutation invalide, entrée abandonnée.";
+        }
+      }
+      env.mutations = mutations;
+    }
+    try {
+      const res = await fetch(`/api/sessions/${env.session_id}/extract/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(env),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (!discard) {
+          const rejected = data.mutations_rejected ? `, ${data.mutations_rejected} rejetée(s)` : "";
+          $("session-status").textContent = `Extraction appliquée : ${data.interactions} échange(s), ${data.events} fait(s), ${data.notes} note(s), ${data.mutations} mutation(s)${rejected}.`;
+        }
+      } else {
+        $("session-status").textContent = `⚠️ Application : ${(await res.json()).detail || res.statusText}`;
+      }
+    } catch (err) {
+      $("session-status").textContent = `⚠️ Erreur réseau : ${err}`;
+    }
+  }
+  await loadEvents();
+}
+
+$("review-apply").addEventListener("click", () => submitReview(false));
+$("review-discard").addEventListener("click", () => submitReview(true));
+
+$("review-add-note").addEventListener("click", () => {
+  const env = reviewEnvelopes[0];
+  if (!env) return;
+  const item = { character: "", kind: "state", content: "" };
+  env.notes.push(item);
+  const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+  fields.append(
+    reviewField("Pers.", reviewInput(item.character, "Nom", (v) => { item.character = v; })),
+    reviewField("Type", (() => {
+      const kind = document.createElement("select");
+      for (const k of ["state", "belief", "goal"]) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = k;
+        kind.append(opt);
+      }
+      kind.addEventListener("change", () => { item.kind = kind.value; });
+      return kind;
+    })()),
+    reviewField("Contenu", reviewInput(item.content, "texte", (v) => { item.content = v; }))
+  );
+  env._noteBox.append(card);
+});
+
+$("review-add-mutation").addEventListener("click", () => {
+  const env = reviewEnvelopes[0];
+  if (!env) return;
+  const item = JSON.parse(JSON.stringify(MUTATION_TEMPLATES[$("review-new-mutation-kind").value] || MUTATION_TEMPLATES.trait_add));
+  env.mutations.push(item);
+  const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+  const ta = document.createElement("textarea");
+  ta.rows = 4;
+  ta.value = JSON.stringify(item, null, 2);
+  env._mutationInputs.push({ item, ta });
+  fields.append(reviewField("JSON", ta));
+  env._mutationBox.append(card);
+});
+
+$("debug-prompt-btn").addEventListener("click", async () => {
+  if (!sessionId) {
+    $("session-status").textContent = "Ouvrez une session d'abord.";
+    return;
+  }
+  $("prompt-modal").classList.remove("hidden");
+  const body = $("prompt-body");
+  body.textContent = "Chargement…";
+  const res = await fetch(`/api/sessions/${sessionId}/debug/prompt`);
+  if (!res.ok) {
+    body.textContent = "Erreur lors de la récupération du prompt.";
+    return;
+  }
+  const data = await res.json();
+  body.innerHTML = "";
+  const info = document.createElement("p");
+  info.textContent = `Temps in-world : ${formatTime(data.world_time)}`;
+  body.append(info);
+  for (const p of data.prompts) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = p.character;
+    const pre = document.createElement("pre");
+    pre.textContent = p.system_prompt;
+    details.append(summary, pre);
+    body.append(details);
+  }
+});
+
+$("prompt-cancel").addEventListener("click", () => {
+  $("prompt-modal").classList.add("hidden");
+});
+
+$("prompt-modal").addEventListener("click", (event) => {
+  if (event.target === $("prompt-modal")) {
+    $("prompt-modal").classList.add("hidden");
+  }
+});
 
 async function closeSession() {
   sessionId = null;
@@ -1523,6 +1795,10 @@ $("move-scene-confirm").addEventListener("click", async () => {
     $("move-scene-status").textContent = $("move-scene-extract").checked
       ? "Extraction des faits puis déplacement…"
       : "Déplacement…";
+    if ($("move-scene-extract").checked) {
+      const extracted = await runExtraction();
+      if (!extracted) return;
+    }
     const res = await fetch(`/api/sessions/${sessionId}/transition`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1530,7 +1806,7 @@ $("move-scene-confirm").addEventListener("click", async () => {
         location_id: locationId,
         character_ids: characterIds,
         note: $("move-scene-note").value.trim(),
-        extract: $("move-scene-extract").checked,
+        extract: false,
       }),
     });
     if (!res.ok) {
@@ -1809,6 +2085,7 @@ $("skip-form").addEventListener("submit", async (event) => {
           addMessage("narrator", evt.message.content, evt.message.timestamp_world);
           worldTime = evt.world_time;
           $("world-time").textContent = formatTime(evt.world_time);
+          if ((evt.proposals || []).length) openReviewModal(evt.proposals);
         } else if (evt.type === "error") {
           if (pendingBody) pendingBody.parentElement.remove();
           addMessage("narrator", `⚠️ ${evt.message}`, null);

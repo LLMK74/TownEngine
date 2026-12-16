@@ -674,3 +674,59 @@ textarea, input, select, button {
   overflow: auto;
   font-size: 12px;
 }
+
+.review-box {
+  width: min(880px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+
+.review-body .review-session {
+  margin-bottom: 12px;
+}
+
+.review-section h4 {
+  margin: 10px 0 6px;
+}
+
+.review-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.review-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+
+.review-field {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  flex: 1;
+  min-width: 90px;
+}
+
+.review-field span {
+  opacity: 0.7;
+}
+
+.review-field input,
+.review-field textarea {
+  font: inherit;
+  padding: 3px 6px;
+}
+
+.review-field textarea {
+  width: 100%;
+  min-width: 420px;
+  white-space: pre;
+}
+
+.review-body pre {
+  white-space: pre-wrap;
+}

@@ -79,7 +79,7 @@ def _parse_world_time(value) -> str | None:
         return None
 
 
-async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) -> dict:
+async def _build_context(conn: sqlite3.Connection, session_id: int) -> tuple[list, list[dict] | None]:
     session = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
     if session is None:
         raise ValueError("Session inconnue")
@@ -89,7 +89,7 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         (session_id, session["last_extracted_id"]),
     ).fetchall()
     if not rows:
-        return {"interactions": 0, "events": 0, "processed": 0}
+        return [], None
 
     characters = {
         row["name"].lower(): row["id"]
@@ -149,19 +149,67 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         {"role": "system", "content": LIBRARIAN_SYSTEM},
         {"role": "user", "content": "\n".join(lines)},
     ]
+    return messages, rows
 
+
+def _entries(data: dict, key: str) -> list[dict]:
+    return [entry for entry in data.get(key, []) if isinstance(entry, dict)]
+
+
+async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) -> dict:
+    messages, rows = await _build_context(conn, session_id)
+    empty = {
+        "session_id": session_id,
+        "processed": 0,
+        "interactions": [],
+        "events": [],
+        "notes": [],
+        "mutations": [],
+    }
+    if not messages:
+        return empty
     text = await _collect(llm.stream_chat(messages))
     data = _parse_json(text)
+    return {
+        "session_id": session_id,
+        "processed": len(rows),
+        "last_message_id": rows[-1]["id"],
+        "source_start": rows[0]["id"],
+        "source_end": rows[-1]["id"],
+        "fallback_start": rows[-1]["timestamp_world"],
+        "interactions": _entries(data, "interactions"),
+        "events": _entries(data, "events"),
+        "notes": _entries(data, "notes"),
+        "mutations": _entries(data, "mutations"),
+    }
+
+
+def apply_proposals(conn: sqlite3.Connection, proposals: dict) -> dict:
+    session_id = proposals["session_id"]
+    processed = int(proposals.get("processed") or 0)
+    last_message_id = proposals.get("last_message_id")
+    fallback_start = proposals.get("fallback_start") or ""
+    characters = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM characters").fetchall()
+    }
+    locations = {
+        row["name"].lower(): row["id"]
+        for row in conn.execute("SELECT id, name FROM locations").fetchall()
+    }
+    model = proposals.get("model") or ""
+    source_start = proposals.get("source_start")
+    source_end = proposals.get("source_end")
 
     created_interactions = 0
-    for entry in data.get("interactions", []):
+    for entry in proposals.get("interactions", []):
         if not isinstance(entry, dict):
             continue
         ids = [characters.get(str(name).lower()) for name in entry.get("characters", [])]
         ids = sorted({cid for cid in ids if cid is not None})
         if len(ids) < 2:
             continue
-        start = _parse_world_time(entry.get("start")) or rows[0]["timestamp_world"]
+        start = _parse_world_time(entry.get("start")) or fallback_start
         end = _parse_world_time(entry.get("end"))
         location_name = str(entry.get("location") or "").lower()
         location_id = locations.get(location_name)
@@ -173,12 +221,12 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
             "importance, source_message_start, source_message_end, model, prompt_version) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (start, end, ",".join(str(i) for i in ids), location_id, summary,
-             _clamp_importance(entry.get("importance")), rows[0]["id"], rows[-1]["id"], model, LIBRARIAN_VERSION),
+             _clamp_importance(entry.get("importance")), source_start, source_end, model, LIBRARIAN_VERSION),
         )
         created_interactions += 1
 
     created_events = 0
-    for entry in data.get("events", []):
+    for entry in proposals.get("events", []):
         if not isinstance(entry, dict):
             continue
         ids = [characters.get(str(name).lower()) for name in entry.get("characters", [])]
@@ -186,19 +234,19 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         summary = str(entry.get("summary") or "").strip()
         if not summary or not ids:
             continue
-        start = _parse_world_time(entry.get("start")) or rows[0]["timestamp_world"]
+        start = _parse_world_time(entry.get("start")) or fallback_start
         end = _parse_world_time(entry.get("end"))
         conn.execute(
             "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance, "
             "source_message_start, source_message_end, model, prompt_version) "
             "VALUES (?, ?, 'fact', ?, NULL, ?, ?, ?, ?, ?, ?)",
             (start, end, ",".join(str(i) for i in ids), summary,
-             _clamp_importance(entry.get("importance")), rows[0]["id"], rows[-1]["id"], model, LIBRARIAN_VERSION),
+             _clamp_importance(entry.get("importance")), source_start, source_end, model, LIBRARIAN_VERSION),
         )
         created_events += 1
 
     created_notes = 0
-    for entry in data.get("notes", []):
+    for entry in proposals.get("notes", []):
         if not isinstance(entry, dict):
             continue
         cid = characters.get(str(entry.get("character") or "").lower())
@@ -208,13 +256,13 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         kind = str(entry.get("kind") or "state").strip() or "state"
         conn.execute(
             "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
-            (cid, content, kind, rows[-1]["timestamp_world"]),
+            (cid, content, kind, fallback_start),
         )
         created_notes += 1
 
     applied_mutations = 0
-    rejected_mutations = 0
-    for entry in data.get("mutations", []):
+    rejected: list[dict] = []
+    for entry in proposals.get("mutations", []):
         if not isinstance(entry, dict):
             continue
         ok, info = apply_mutation(
@@ -222,9 +270,9 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
             entry,
             characters,
             locations,
-            rows[-1]["timestamp_world"],
-            rows[0]["id"],
-            rows[-1]["id"],
+            fallback_start,
+            source_start,
+            source_end,
             model,
         )
         if ok:
@@ -234,22 +282,31 @@ async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
                 for row in conn.execute("SELECT id, name FROM locations").fetchall()
             }
         else:
-            rejected_mutations += 1
-            record_rejected(
-                conn, entry, rows[-1]["timestamp_world"], info,
-                rows[0]["id"], rows[-1]["id"], model,
-            )
+            record_rejected(conn, entry, fallback_start, info, source_start, source_end, model)
+            rejected.append({"entry": entry, "info": info})
 
-    conn.execute(
-        "UPDATE sessions SET last_extracted_id = ? WHERE id = ?",
-        (rows[-1]["id"], session_id),
-    )
+    if last_message_id is not None:
+        max_id = conn.execute(
+            "SELECT MAX(id) FROM messages WHERE session_id = ?", (session_id,)
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE sessions SET last_extracted_id = ? WHERE id = ?",
+            (min(int(last_message_id), max_id or 0), session_id),
+        )
     conn.commit()
     return {
         "interactions": created_interactions,
         "events": created_events,
         "notes": created_notes,
         "mutations": applied_mutations,
-        "mutations_rejected": rejected_mutations,
-        "processed": len(rows),
+        "mutations_rejected": len(rejected),
+        "processed": processed,
     }
+
+
+async def extract(conn: sqlite3.Connection, llm, session_id: int, model: str) -> dict:
+    proposals = await propose(conn, llm, session_id, model)
+    if proposals["processed"] == 0:
+        return {"interactions": 0, "events": 0, "processed": 0}
+    proposals["model"] = model
+    return apply_proposals(conn, proposals)

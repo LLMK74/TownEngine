@@ -58,7 +58,7 @@ existantes). Toute nouvelle colonne doit passer par `MIGRATION_COLUMNS`.
 
 | Module | Version | Appels LLM | Rôle |
 |---|---|---|---|
-| `librarian.py` | `LIBRARIAN_VERSION` = 2 | 1 (dans le stream des skips, avec events `status`) | extrait du transcript : interactions, événements, notes typées (bloc `notes` : belief / goal / state → `character_traits`), mutations candidates ; contexte = lieux, schedules avec ids `[id]`, faits récents, **jours à venir** |
+| `librarian.py` | `LIBRARIAN_VERSION` = 2 | 1 (dans le stream des skips, avec events `status`) | extrait du transcript : interactions, événements, notes typées (bloc `notes` : belief / goal / state → `character_traits`), mutations candidates ; contexte = lieux, schedules avec ids `[id]`, faits récents, **jours à venir** ; split `propose` (LLM + parse, aucune écriture) / `apply_proposals` (insertions + mutations + avancement de `last_extracted_id`, accepte les listes éditées ou vides) ; l'ancien `extract` = propose + apply (auto-apply conservé) |
 | `mutator.py` | `MUTATOR_VERSION` = 1 | 1 (`/api/mutate`) | applique 7 types de mutations validés (voir design.md) ; `schedule_override` accepte des heures ; `trait_add` porte un `note_kind` ; contexte narratif (faits récents, positions) + doctrine TEMPORAIRE (override) vs DÉFINITIF (remove) ; rejets tracés (`record_rejected`) |
 | `designer.py` | `DESIGNER_VERSION` = 1 | 2 (recherche puis création) | complète un personnage depuis des gros traits : description, personnalité, intro au journal, domicile (créé si besoin), schedules, relations, notes belief/goal ; réutilise `apply_mutation`. `POST /api/characters/{id}/adapt` réutilise le même moteur pour adapter un personnage existant |
 | `skip.py` | — | 1 par skip | résumés local/global + détection de co-présences (seuil 15 min) |
@@ -100,7 +100,10 @@ s'il en porte un) > règle récurrente > domicile > sur place.
 | `POST /api/skip/local` · `/api/skip/global` | simulation temporelle (SSE avec `status` par phase, librarian dans le stream) |
 | `POST /api/time/advance` | avance manuelle de l'horloge |
 | `GET /api/events` · `GET /api/interactions` | journal du monde |
-| `POST /api/sessions/{id}/extract` | librarian à la demande |
+| `POST /api/sessions/{id}/extract` | librarian à la demande (propose + apply, compatibilité) |
+| `POST /api/sessions/{id}/extract/propose` | extraction en mode revue : renvoie les propositions (interactions/faits/notes/mutations) sans rien écrire |
+| `POST /api/sessions/{id}/extract/apply` | applique les propositions (éditées ou vides) et avance `last_extracted_id` |
+| `GET /api/sessions/{id}/debug/prompt` | prompt système réellement construit pour chaque personnage de la session (débug) |
 | `POST /api/mutate` | mutation dirigée ({instruction, session_id?}) |
 | `GET/POST /api/worlds` · `POST /api/worlds/open` | liste, création, ouverture |
 | `GET/POST /api/worlds/rules` | règles d'un monde donné (même non ouvert) |
@@ -121,7 +124,13 @@ s'il en porte un) > règle récurrente > domicile > sur place.
   mutation / suppression.
 - Journal : entrées cliquables → popup de mutation multiligne pré-remplie.
 - Chat : bouton « ↻ Rejouer » (régénère les réponses au dernier message) ; au survol d'un
-  message persistant, ✎ édition inline et 🗑 suppression (avec confirmation).
+  message persistant, 🧭 analyse Kev, ✎ édition inline et 🗑 suppression (avec confirmation) ;
+  les icônes sont attachées dès l'envoi (`start.message_id`).
+- **Revue des extractions** : toute extraction (bouton dédié, fin de scène, skip local/global)
+  ouvre une popup des propositions (interactions / faits / notes / mutations) — éditables,
+  supprimables, ajoutables ; « Appliquer » écrit, « Ignorer » marque seulement les messages
+  comme traités.
+- **🔍 Prompt** : popup de débug affichant le prompt système réellement injecté, par personnage.
 - Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
   avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
   bouton « Retirer l'image » dans la fiche.
