@@ -14,7 +14,8 @@ dry_base = 1.75
 dry_multiplier = 0.8              # 0 pour désactiver DRY
 dry_range = 2048
 
-# Mode thinking du modèle : injecte <|think|> au début du system prompt.
+# Mode thinking du modèle : passe enable_thinking au template de chat.
+# Nécessite koboldcpp lancé avec --jinja (le template du GGUF gère le thinking).
 # Le raisonnement est toujours filtré de la sortie, il n'apparaît jamais dans le chat.
 thinking = false
 thinking_max_tokens = 3072        # budget min de génération quand thinking est actif

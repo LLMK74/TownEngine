@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.kobold import LLMClient, ThinkingFilter, with_think_token
+from app.kobold import LLMClient, ThinkingFilter
 
 
 def make_client(**kwargs):
@@ -27,54 +27,34 @@ class TestBuildPayload:
         assert "temperature" not in payload
         assert "top_k" not in payload
 
-    def test_thinking_disabled_leaves_messages_untouched(self):
+    def test_thinking_disabled_requests_no_thinking(self):
         client = make_client()
         messages = [
             {"role": "system", "content": "Tu incarnes Anna."},
             {"role": "user", "content": "bonjour"},
         ]
         payload = client.build_payload(messages, 170)
+        assert payload["chat_template_kwargs"] == {"enable_thinking": False}
         assert payload["messages"][0]["content"] == "Tu incarnes Anna."
         assert payload["max_tokens"] == 170
 
-    def test_thinking_injects_think_token_and_raises_budget(self):
+    def test_thinking_enabled_requests_thinking_and_raises_budget(self):
         client = make_client(thinking=True, thinking_max_tokens=3072)
         messages = [
             {"role": "system", "content": "Tu incarnes Anna."},
             {"role": "user", "content": "bonjour"},
         ]
         payload = client.build_payload(messages, 170)
-        assert payload["messages"][0]["content"].startswith("<|think|>\n")
-        assert "Tu incarnes Anna." in payload["messages"][0]["content"]
-        assert payload["messages"][1]["content"] == "bonjour"
+        assert payload["chat_template_kwargs"] == {"enable_thinking": True}
+        assert payload["messages"][0]["content"] == "Tu incarnes Anna."
         assert payload["max_tokens"] == 3072
-
-    def test_thinking_does_not_duplicate_token(self):
-        client = make_client(thinking=True)
-        messages = [{"role": "system", "content": "<|think|>\nDeja present."}]
-        payload = client.build_payload(messages, 3072)
-        assert payload["messages"][0]["content"].count("<|think|>") == 1
 
     def test_thinking_without_system_message(self):
         client = make_client(thinking=True)
         messages = [{"role": "user", "content": "bonjour"}]
         payload = client.build_payload(messages, 3072)
-        assert "<|think|>" not in payload["messages"][0]["content"]
+        assert payload["chat_template_kwargs"] == {"enable_thinking": True}
         assert payload["max_tokens"] == 3072
-
-
-class TestWithThinkToken:
-    def test_first_system_message_only(self):
-        messages = [
-            {"role": "user", "content": "avant"},
-            {"role": "system", "content": "systeme"},
-            {"role": "system", "content": "systeme 2"},
-        ]
-        out = with_think_token(messages)
-        assert out[0]["content"] == "avant"
-        assert out[1]["content"] == "<|think|>\nsysteme"
-        assert out[2]["content"] == "systeme 2"
-        assert messages[1]["content"] == "systeme"
 
 
 class TestThinkingFilter:

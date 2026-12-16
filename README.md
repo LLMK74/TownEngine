@@ -71,7 +71,8 @@ dry_base = 1.75
 dry_multiplier = 0.8              # 0 pour désactiver DRY
 dry_range = 2048
 
-# Mode thinking (modèles hybrides type Gemma 4) : injecte <|think|> dans le system prompt.
+# Mode thinking (modèles hybrides type Gemma 4) : passe enable_thinking au template de chat.
+# Nécessite koboldcpp lancé avec --jinja (le template du GGUF gère le thinking).
 # Les blocs de raisonnement sont filtrés de la sortie, quel que soit le réglage.
 thinking = false
 thinking_max_tokens = 3072        # budget min de génération quand thinking est actif
