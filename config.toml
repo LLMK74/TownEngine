@@ -1,15 +1,32 @@
 [llm]
-url = "http://localhost:5001"
+url = "http://localhost:5001"     # endpoint koboldcpp (API compatible OpenAI)
 model = "local"
 
+# Samplers envoyés au LLM (défauts recommandés pour G4-MeroMero-26B-A4B-it-uncensored-heretic).
+# Ne pas monter repeat_penalty au-delà de ~1.1 : Gemma y est sensible, utiliser DRY à la place.
+temperature = 0.9
+top_p = 0.95
+top_k = 64
+min_p = 0.05
+repeat_penalty = 1.08
+repeat_range = 2048
+dry_base = 1.75
+dry_multiplier = 0.8              # 0 pour désactiver DRY
+dry_range = 2048
+
+# Mode thinking du modèle : injecte <|think|> au début du system prompt.
+# Le raisonnement est toujours filtré de la sortie, il n'apparaît jamais dans le chat.
+thinking = false
+thinking_max_tokens = 3072        # budget min de génération quand thinking est actif
+
 [world]
-start_time = "2087-03-15T08:00"
-minutes_per_message = 2
+start_time = "2087-03-15T08:00"   # date/heure de départ des nouveaux mondes
+minutes_per_message = 2           # avancée du temps par échange (0 = pause par défaut)
 
 [context]
-max_reply_chars = 300
-max_context_tokens = 24576
-recent_budget_tokens = 16384
+max_reply_chars = 300             # taille max d'une réplique de personnage
+max_context_tokens = 24576        # limite totale du prompt envoyé au LLM (contexte chargé dans koboldcpp)
+recent_budget_tokens = 16384      # budget max des messages récents (plafonné par max_context_tokens)
 
 [server]
 host = "127.0.0.1"

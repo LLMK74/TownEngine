@@ -219,7 +219,23 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
 
     open_world_file(config.base_dir / registry["worlds"][registry["current"]], registry["current"])
     app.state.config = config
-    app.state.llm = llm or LLMClient(config.llm_url, config.llm_model)
+    app.state.llm = llm or LLMClient(
+        config.llm_url,
+        config.llm_model,
+        samplers={
+            "temperature": config.llm_temperature,
+            "top_p": config.llm_top_p,
+            "top_k": config.llm_top_k,
+            "min_p": config.llm_min_p,
+            "rep_pen": config.llm_repeat_penalty,
+            "rep_pen_range": config.llm_repeat_range,
+            "dry_base": config.llm_dry_base,
+            "dry_multiplier": config.llm_dry_multiplier,
+            "dry_penalty_last_n": config.llm_dry_range,
+        },
+        thinking=config.llm_thinking,
+        thinking_max_tokens=config.llm_thinking_max_tokens,
+    )
     app.state.kev = KevController(config.kev_url, config.kev_model, provider=config.kev_provider)
 
     async def run_kev_analysis(message_id: int, session_id: int) -> dict:

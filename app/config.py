@@ -3,7 +3,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULTS = {
-    "llm": {"url": "http://localhost:5001", "model": "local"},
+    "llm": {
+        "url": "http://localhost:5001",
+        "model": "local",
+        "temperature": 0.9,
+        "top_p": 0.95,
+        "top_k": 64,
+        "min_p": 0.05,
+        "repeat_penalty": 1.08,
+        "repeat_range": 2048,
+        "dry_base": 1.75,
+        "dry_multiplier": 0.8,
+        "dry_range": 2048,
+        "thinking": False,
+        "thinking_max_tokens": 3072,
+    },
     "world": {"start_time": "2087-03-15T08:00", "minutes_per_message": 2},
     "server": {"host": "127.0.0.1", "port": 8420},
     "context": {
@@ -28,6 +42,17 @@ class Config:
     server_host: str
     server_port: int
     base_dir: Path
+    llm_temperature: float = 0.9
+    llm_top_p: float = 0.95
+    llm_top_k: int = 64
+    llm_min_p: float = 0.05
+    llm_repeat_penalty: float = 1.08
+    llm_repeat_range: int = 2048
+    llm_dry_base: float = 1.75
+    llm_dry_multiplier: float = 0.8
+    llm_dry_range: int = 2048
+    llm_thinking: bool = False
+    llm_thinking_max_tokens: int = 3072
     max_context_tokens: int = 24576
     max_reply_chars: int = 300
     kev_url: str = "http://127.0.0.1:8008"
@@ -68,6 +93,17 @@ def load_config(path: Path | None = None) -> Config:
     return Config(
         llm_url=data["llm"]["url"].rstrip("/"),
         llm_model=data["llm"]["model"],
+        llm_temperature=float(data["llm"]["temperature"]),
+        llm_top_p=float(data["llm"]["top_p"]),
+        llm_top_k=int(data["llm"]["top_k"]),
+        llm_min_p=float(data["llm"]["min_p"]),
+        llm_repeat_penalty=float(data["llm"]["repeat_penalty"]),
+        llm_repeat_range=int(data["llm"]["repeat_range"]),
+        llm_dry_base=float(data["llm"]["dry_base"]),
+        llm_dry_multiplier=float(data["llm"]["dry_multiplier"]),
+        llm_dry_range=int(data["llm"]["dry_range"]),
+        llm_thinking=bool(data["llm"]["thinking"]),
+        llm_thinking_max_tokens=int(data["llm"]["thinking_max_tokens"]),
         world_start_time=data["world"]["start_time"],
         minutes_per_message=int(data["world"]["minutes_per_message"]),
         recent_budget_tokens=int(data["context"]["recent_budget_tokens"]),
