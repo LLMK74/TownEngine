@@ -4,7 +4,6 @@ from typing import AsyncIterator
 import httpx
 
 
-THINK_TOKEN = "<|think|>"
 THOUGHT_OPEN = "<|channel>thought"
 THOUGHT_CLOSE = "<channel|>"
 
@@ -61,17 +60,6 @@ class ThinkingFilter:
         return ""
 
 
-def with_think_token(messages: list[dict]) -> list[dict]:
-    out = [dict(m) for m in messages]
-    for message in out:
-        if message.get("role") == "system":
-            content = message.get("content") or ""
-            if THINK_TOKEN not in content:
-                message["content"] = THINK_TOKEN + "\n" + content
-            break
-    return out
-
-
 class LLMClient:
     def __init__(
         self,
@@ -91,13 +79,13 @@ class LLMClient:
 
     def build_payload(self, messages: list[dict], max_tokens: int) -> dict:
         if self.thinking:
-            messages = with_think_token(messages)
             max_tokens = max(max_tokens, self.thinking_max_tokens)
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": True,
             "max_tokens": max_tokens,
+            "chat_template_kwargs": {"enable_thinking": self.thinking},
         }
         payload.update(self.samplers)
         return payload
