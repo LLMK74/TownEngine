@@ -60,6 +60,22 @@ Ouvrez http://127.0.0.1:8420 — la page de gestion des mondes est sur http://12
 url = "http://localhost:5001"     # endpoint koboldcpp (API compatible OpenAI)
 model = "local"
 
+# Samplers envoyés au LLM (défauts recommandés pour un Gemma 4 type MeroMero/heretic)
+temperature = 0.9
+top_p = 0.95
+top_k = 64
+min_p = 0.05
+repeat_penalty = 1.08             # rester ≤ ~1.1 sur Gemma ; préférer DRY contre les répétitions
+repeat_range = 2048
+dry_base = 1.75
+dry_multiplier = 0.8              # 0 pour désactiver DRY
+dry_range = 2048
+
+# Mode thinking (modèles hybrides type Gemma 4) : injecte <|think|> dans le system prompt.
+# Les blocs de raisonnement sont filtrés de la sortie, quel que soit le réglage.
+thinking = false
+thinking_max_tokens = 3072        # budget min de génération quand thinking est actif
+
 [world]
 start_time = "2087-03-15T08:00"   # date/heure de départ des nouveaux mondes
 minutes_per_message = 2           # avancée du temps par échange (0 = pause par défaut)
