@@ -12,3 +12,37 @@ def format_world_date(dt: datetime) -> str:
         f"{WEEKDAYS_FR[dt.isoweekday()]} {dt.day} {MONTHS_FR[dt.month]} {dt.year}, "
         f"{dt.strftime('%H:%M')}"
     )
+
+
+def format_elapsed(start: str, now: datetime) -> str:
+    try:
+        start_dt = datetime.fromisoformat(start)
+    except (TypeError, ValueError):
+        return ""
+    seconds = max(0.0, (now - start_dt).total_seconds())
+    minutes = seconds / 60
+    if minutes < 2:
+        return "une minute"
+    if minutes < 60:
+        return "quelques minutes"
+    hours = minutes / 60
+    if hours < 2:
+        return "une heure"
+    if hours < 24:
+        return "quelques heures"
+    days = hours / 24
+    if days < 2:
+        return "un jour"
+    if days < 7:
+        return "quelques jours"
+    if days < 14:
+        return "une semaine"
+    if days < 30:
+        return "quelques semaines"
+    if days < 60:
+        return "un mois"
+    if days < 330:
+        return "quelques mois"
+    if days < 700:
+        return "une année"
+    return "quelques années"

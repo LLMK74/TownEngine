@@ -2,7 +2,7 @@ import re
 import sqlite3
 from datetime import datetime
 
-from .dates_fr import format_world_date
+from .dates_fr import format_elapsed, format_world_date
 from .memory import _keywords, format_memories, relevant_memories
 from .schedule import resolve_at, schedule_summary
 
@@ -15,13 +15,16 @@ SYSTEM_HEADER = (
 
 INCARNATION_NOTE = (
     "## Comment incarner\n"
-    "- Personnalité et traits sont des tendances de fond, pas un script à exécuter : "
-    "ils colorent tes réactions sans jamais être affichés, résumés ou commentés.\n"
+    "- Prends en compte les informations jusqu'à « # Fin du contexte de la scène » "
+    "pour donner des réponses dans le contexte de la scène.\n"
+    "- La discussion qui suit peut influencer ou dévier du contexte.\n"
     "- Un but est une aspiration latente : tu ne le poursuis que si la conversation "
     "y conduit naturellement. Sinon, vis ta vie ordinaire et réponds à ce qui se "
     "passe devant toi.\n"
     "- Varie tes réactions : toutes tes répliques ne doivent pas refléter le même trait.\n"
 )
+
+CONTEXT_END_MARKER = "# Fin du contexte de la scène"
 
 GENERATION_RESERVE_TOKENS = 2048
 
@@ -111,14 +114,17 @@ def build_system_prompt(
         f"Personnalité : {character['personality'] or 'non définie'}\n"
         f"Description : {character['description'] or 'non définie'}\n"
     )
+    sections.append(INCARNATION_NOTE)
     traits = conn.execute(
-        "SELECT trait, kind FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+        "SELECT trait, kind, start_time FROM character_traits WHERE character_id = ? AND end_time IS NULL "
         "ORDER BY id DESC LIMIT 15",
         (character["id"],),
     ).fetchall()
     grouped: dict[str, list[str]] = {}
     for t in traits:
-        grouped.setdefault(t["kind"] or "state", []).append(t["trait"])
+        elapsed = format_elapsed(t["start_time"], world_time)
+        entry = f"Depuis {elapsed} : {t['trait']}" if elapsed else t["trait"]
+        grouped.setdefault(t["kind"] or "state", []).append(entry)
     trait_sections = {
         "state": "## État actuel",
         "belief": "## Ce que tu sais et crois",
@@ -132,26 +138,37 @@ def build_system_prompt(
             sections.append(
                 f"## Notes ({kind})\n" + "\n".join(f"- {t}" for t in values) + "\n"
             )
-    sections.append(INCARNATION_NOTE)
     relations = conn.execute(
-        "SELECT c.name, r.status FROM relations r "
+        "SELECT c.name, r.status, r.start_time FROM relations r "
         "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "
         "WHERE (r.character_a = ? OR r.character_b = ?) AND r.end_time IS NULL",
         (character["id"], character["id"], character["id"]),
     ).fetchall()
     if relations:
-        sections.append(
-            "## Relations\n"
-            + "\n".join(f"- {row['name']} : {row['status']}" for row in relations)
-            + "\n"
-        )
+        lines = []
+        for row in relations:
+            elapsed = format_elapsed(row["start_time"], world_time)
+            suffix = f", depuis {elapsed}" if elapsed else ""
+            lines.append(f"- {row['name']} : {row['status']}{suffix}")
+        sections.append("## Relations\n" + "\n".join(lines) + "\n")
     routine = schedule_summary(conn, character["id"], world_time)
     if routine:
         sections.append(f"{routine}\n")
+    since_move = ""
+    if location_id == character["current_location_id"]:
+        row = conn.execute(
+            "SELECT start_time FROM location_history WHERE character_id = ? AND end_time IS NULL "
+            "ORDER BY id DESC LIMIT 1",
+            (character["id"],),
+        ).fetchone()
+        if row:
+            elapsed = format_elapsed(row["start_time"], world_time)
+            if elapsed:
+                since_move = f" (depuis {elapsed})"
     situation = (
         f"## Situation\n"
         f"Date et heure dans le monde : {format_world_date(world_time)}\n"
-        f"Lieu : {where}"
+        f"Lieu : {where}{since_move}"
     )
     if activity:
         situation += f"\nActivité en cours : {activity}"
@@ -181,12 +198,14 @@ def build_system_prompt(
                     personality = personality[:120].rstrip() + "…"
                 line += f" — caractère : {personality}"
             relation = conn.execute(
-                "SELECT status FROM relations WHERE end_time IS NULL AND "
+                "SELECT status, start_time FROM relations WHERE end_time IS NULL AND "
                 "((character_a = ? AND character_b = ?) OR (character_a = ? AND character_b = ?)) LIMIT 1",
                 (character["id"], other["id"], other["id"], character["id"]),
             ).fetchone()
             if relation:
-                line += f" — relation : {relation['status']}"
+                elapsed = format_elapsed(relation["start_time"], world_time)
+                suffix = f", depuis {elapsed}" if elapsed else ""
+                line += f" — relation : {relation['status']}{suffix}"
             lines.append(line)
         note = (
             f"## Scène multi-personnages\n"
@@ -200,12 +219,13 @@ def build_system_prompt(
         )
         sections.append(note)
     memories = retrieve_memories(conn, character, world_time, location_id, session_id)
+    if memories:
+        sections.append(memories)
+    sections.append(CONTEXT_END_MARKER)
     if variation_notice:
         sections.append(f"{variation_notice}\n")
     if kev_guide:
         sections.append(f"## Guide de réponse\n{kev_guide}\n")
-    if memories:
-        sections.append(memories)
     return "\n".join(sections)
 
 
