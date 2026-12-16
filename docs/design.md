@@ -105,9 +105,17 @@ assistée peut pré-remplir des beliefs/goals cohérents avec le monde.
 ### Garde-fou : application réversible
 Par défaut les mutations validées par le schéma sont appliquées et journalisées (le monde vit).
 L'utilisateur reste le maître du monde : il peut toujours éditer ou annuler une mutation à la
-main. Le mode « revue » envisagé au départ (mutations en attente, validation depuis l'UI) est
-écarté : une refonte plus profonde du système de mutations est préférée si le besoin se fait
+main. Le mode « revue » global envisagé au départ (mutations en attente, validation depuis l'UI)
+est écarté : une refonte plus profonde du système de mutations est préférée si le besoin se fait
 sentir.
+
+### Revue des extractions (décision livrée)
+Chaque extraction (bouton « Extraire les faits », fin de scène, skip local et global) passe
+désormais par une étape de revue : le librarian propose (sans rien écrire), une popup affiche
+interactions, faits, notes typées et mutations — chaque item est éditable, supprimable, et on
+peut en ajouter. « Appliquer » écrit la version corrigée ; « Ignorer » n'écrit rien mais marque
+les messages analysés comme traités (avancement de `last_extracted_id`). Le vieux flux
+auto-appliqué reste disponible via `POST /api/sessions/{id}/extract`.
 
 ### Intégration dans les jalons
 - M2 (librarian) pose l'extraction et la provenance.

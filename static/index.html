@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=44">
+  <link rel="stylesheet" href="/style.css?v=45">
 </head>
 <body>
   <main class="layout">
@@ -52,6 +52,7 @@
           <div class="session-row">
             <button id="mutate-btn" class="secondary">🔧 Mutation…</button>
             <button id="extract-btn" class="secondary" type="button">Extraire les faits</button>
+            <button id="debug-prompt-btn" class="secondary" type="button">🔍 Prompt</button>
             <button id="end-scene-btn" type="button">Terminer scène</button>
           </div>
         </div>
@@ -247,6 +248,36 @@
       <p id="move-scene-status" class="muted"></p>
     </div>
   </div>
+  <div id="review-modal" class="modal hidden">
+    <div class="modal-box review-box">
+      <h3>Revue de l'extraction</h3>
+      <p class="muted">Édite, supprime ou ajoute ce qui sera appliqué. « Ignorer » n'applique rien mais marque les messages comme traités.</p>
+      <div id="review-body" class="review-body"></div>
+      <div class="session-row">
+        <select id="review-new-mutation-kind">
+          <option value="schedule_add">schedule_add</option>
+          <option value="schedule_remove">schedule_remove</option>
+          <option value="location_move">location_move</option>
+          <option value="location_create">location_create</option>
+          <option value="trait_add">trait_add</option>
+          <option value="relation_update">relation_update</option>
+        </select>
+        <button type="button" id="review-add-mutation" class="secondary">+ Mutation</button>
+        <button type="button" id="review-add-note" class="secondary">+ Note</button>
+        <button type="button" id="review-apply">Appliquer</button>
+        <button type="button" id="review-discard" class="secondary">Ignorer</button>
+      </div>
+    </div>
+  </div>
+  <div id="prompt-modal" class="modal hidden">
+    <div class="modal-box">
+      <h3>Prompt injecté au LLM</h3>
+      <div id="prompt-body" class="kev-body"></div>
+      <div class="session-row">
+        <button type="button" id="prompt-cancel" class="secondary">Fermer</button>
+      </div>
+    </div>
+  </div>
   <div id="kev-modal" class="modal hidden">
     <div class="modal-box">
       <h3>Analyse Kev</h3>
@@ -268,6 +299,6 @@
       <p id="mutate-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=44"></script>
+  <script src="/app.js?v=45"></script>
 </body>
 </html>
