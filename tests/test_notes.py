@@ -119,9 +119,9 @@ def test_system_prompt_groups_traits_by_kind(tmp_path):
     conn.commit()
     character = conn.execute("SELECT * FROM characters").fetchone()
     prompt = build_system_prompt(conn, character, datetime.fromisoformat("2087-03-16T09:00"), "")
-    assert "## État actuel\n- blessée" in prompt
-    assert "## Ce que tu sais et crois\n- croit que le bar est hanté" in prompt
-    assert "## Tes buts\n- retrouver son frère" in prompt
+    assert "## État actuel\n- Depuis une heure : blessée" in prompt
+    assert "## Ce que tu sais et crois\n- Depuis une heure : croit que le bar est hanté" in prompt
+    assert "## Tes buts\n- Depuis une heure : retrouver son frère" in prompt
 
 
 def test_mutator_trait_add_with_note_kind(tmp_path):
