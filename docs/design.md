@@ -47,6 +47,17 @@ Décision de design, en trois niveaux strictement séparés :
 table (occurrences multi-sujets avec source transcript ; lien à deux) mais relèvent du même
 concept — fusion possible plus tard si besoin.
 
+### Fermetures à l'extraction (décision livrée)
+
+Le librarian voit désormais les **notes actuelles** et **relations actuelles** dans son contexte
+et propose un bloc `closes` : une note qui n'est plus vraie est fermée (`end_time` = fin des
+échanges) avec une `trace` optionnelle — ce qui reste vrai ensuite (ex. « ancienne étudiante de
+l'université Volta ») est inséré comme nouveau fait ouvert, sinon la note disparaît du contexte
+et ne survit que comme souvenir. Une relation devenue sans objet est fermée (`a` + `b`, note
+facultative) ; un statut qui **change** reste une `relation_update` (elle ferme et recrée déjà).
+Les fermetures passent par la popup de revue (section « Fermetures », éditables et supprimables)
+comme les autres propositions.
+
 ## Écoulement du temps
 
 L'avance automatique par message (`minutes_per_message`, M0) est une **heuristique de

@@ -1495,6 +1495,25 @@ function openReviewModal(envelopes) {
     env._noteBox = reviewSection("Notes", noteRows);
     box.append(env._noteBox);
 
+    const closeRows = (env.closes || []).map((item) => {
+      const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
+      if (item.a || item.b) {
+        fields.append(
+          reviewField("Entre", reviewInput(item.a, "NomA", (v) => { item.a = v.trim(); })),
+          reviewField("Et", reviewInput(item.b, "NomB", (v) => { item.b = v.trim(); })),
+          reviewField("Note", reviewInput(item.note || "", "optionnel", (v) => { item.note = v; }))
+        );
+      } else {
+        fields.append(
+          reviewField("Pers.", reviewInput(item.character, "Nom", (v) => { item.character = v; })),
+          reviewField("Libellé", reviewInput(item.text, "libellé exact", (v) => { item.text = v; })),
+          reviewField("Trace", reviewInput(item.trace || "", "ce qui reste vrai", (v) => { item.trace = v; }))
+        );
+      }
+      return card;
+    });
+    if (closeRows.length) box.append(reviewSection("Fermetures", closeRows));
+
     const mutationRows = env.mutations.map((item) => {
       const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
       const ta = document.createElement("textarea");
@@ -1530,11 +1549,15 @@ async function submitReview(discard) {
       env.interactions = [];
       env.events = [];
       env.notes = [];
+      env.closes = [];
       env.mutations = [];
     } else {
       env.interactions = (env.interactions || []).filter((i) => !i._deleted && (i.summary || "").trim());
       env.events = (env.events || []).filter((i) => !i._deleted && (i.summary || "").trim());
       env.notes = (env.notes || []).filter((i) => !i._deleted && (i.content || "").trim());
+      env.closes = (env.closes || []).filter(
+        (i) => !i._deleted && ((i.text || "").trim() || ((i.a || "").trim() && (i.b || "").trim()))
+      );
       const mutations = [];
       for (const { item, ta } of env._mutationInputs || []) {
         if (item._deleted) continue;
@@ -1557,7 +1580,8 @@ async function submitReview(discard) {
         const data = await res.json();
         if (!discard) {
           const rejected = data.mutations_rejected ? `, ${data.mutations_rejected} rejetée(s)` : "";
-          $("session-status").textContent = `Extraction appliquée : ${data.interactions} échange(s), ${data.events} fait(s), ${data.notes} note(s), ${data.mutations} mutation(s)${rejected}.`;
+          const closed = data.closes ? `, ${data.closes} fermeture(s)` : "";
+          $("session-status").textContent = `Extraction appliquée : ${data.interactions} échange(s), ${data.events} fait(s), ${data.notes} note(s)${closed}, ${data.mutations} mutation(s)${rejected}.`;
         }
       } else {
         $("session-status").textContent = `⚠️ Application : ${(await res.json()).detail || res.statusText}`;

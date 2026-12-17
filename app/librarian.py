@@ -4,11 +4,11 @@ import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
-from .facts import add_fact
+from .facts import add_fact, close_fact
 from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
 
-LIBRARIAN_VERSION = 2
+LIBRARIAN_VERSION = 3
 
 LIBRARIAN_SYSTEM = """Tu es l'archiviste d'un monde de roleplay. On te donne les derniers échanges
 d'une conversation avec leur date dans le monde. Extrais uniquement les informations durables au
@@ -16,6 +16,7 @@ format JSON strict :
 {"interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu ou null", "summary": "résumé factuel", "importance": 2}],
  "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "résumé factuel", "importance": 1}],
  "notes": [{"character": "Nom", "kind": "belief", "content": "texte"}],
+ "closes": [],
  "mutations": []}
 Règles :
 - interactions = échanges notables ENTRE deux personnages ou plus ; events = faits concernant un seul personnage ou le monde.
@@ -23,6 +24,13 @@ Règles :
 - notes = ce qu'un personnage porte désormais en tête : "belief" (ce qu'il croit vrai ou faux,
   une info apprise, une rumeur), "goal" (un but, un projet, une intention), "state" (son état
   physique ou mental durable : blessé, en fuite, méfiant). Une note par personnage, courte.
+- closes = les notes et relations listées dans « Notes actuelles » et « Relations actuelles »
+  qui ne sont PLUS VRAIES à la fin des échanges. Pour une note : {"character": "Nom",
+  "text": "libellé EXACT de la note", "trace": "ce qui reste vrai ensuite, optionnel"}
+  (ex. trace : "ancienne étudiante de l'université Volta" ; sans trace, la note est oubliée).
+  Pour une relation devenue sans objet (ils ne se fréquentent plus du tout) :
+  {"a": "NomA", "b": "NomB"}. Si le statut a seulement CHANGÉ, ne close pas :
+  propose une relation_update à la place.
 - N'invente rien, n'extrapole pas. Ignore salutations et frivolités. Utilise les dates des messages.
 - Réponds UNIQUEMENT avec le JSON.
 
@@ -124,6 +132,24 @@ async def _build_context(conn: sqlite3.Connection, session_id: int) -> tuple[lis
     if days:
         lines.append(f"Jours à venir : {', '.join(days)}")
         lines.append("")
+    open_facts = conn.execute(
+        "SELECT c.name AS cname, f.kind, f.text FROM facts f JOIN characters c ON c.id = f.character_id "
+        "WHERE f.end_time IS NULL AND f.superseded_by IS NULL AND f.kind IN ('state', 'belief', 'goal') "
+        "ORDER BY c.name, f.id"
+    ).fetchall()
+    if open_facts:
+        lines.append("Notes actuelles :")
+        lines.extend(f"- {row['cname']} ({row['kind']}) : {row['text']}" for row in open_facts)
+        lines.append("")
+    open_relations = conn.execute(
+        "SELECT ca.name AS aname, cb.name AS bname, r.status FROM relations r "
+        "JOIN characters ca ON ca.id = r.character_a JOIN characters cb ON cb.id = r.character_b "
+        "WHERE r.end_time IS NULL ORDER BY r.id"
+    ).fetchall()
+    if open_relations:
+        lines.append("Relations actuelles :")
+        lines.extend(f"- {row['aname']} — {row['bname']} : {row['status']}" for row in open_relations)
+        lines.append("")
     for row in rows:
         if row["role"] == "narrator":
             author = "Narration"
@@ -165,6 +191,7 @@ async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         "interactions": [],
         "events": [],
         "notes": [],
+        "closes": [],
         "mutations": [],
     }
     if not messages:
@@ -181,6 +208,7 @@ async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         "interactions": _entries(data, "interactions"),
         "events": _entries(data, "events"),
         "notes": _entries(data, "notes"),
+        "closes": _entries(data, "closes"),
         "mutations": _entries(data, "mutations"),
     }
 
@@ -264,6 +292,57 @@ def apply_proposals(conn: sqlite3.Connection, proposals: dict) -> dict:
         add_fact(conn, content, fallback_start, kind=kind, character_id=cid)
         created_notes += 1
 
+    created_closes = 0
+    for entry in proposals.get("closes", []):
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("a") or entry.get("b"):
+            pair = sorted(
+                {
+                    cid
+                    for cid in (characters.get(str(entry.get(k) or "").lower()) for k in ("a", "b"))
+                    if cid is not None
+                }
+            )
+            if len(pair) != 2:
+                continue
+            current = conn.execute(
+                "SELECT id, note FROM relations WHERE end_time IS NULL "
+                "AND ((character_a = ? AND character_b = ?) OR (character_a = ? AND character_b = ?))",
+                (pair[0], pair[1], pair[1], pair[0]),
+            ).fetchone()
+            if current is None:
+                continue
+            note = str(entry.get("note") or "").strip() or current["note"]
+            conn.execute(
+                "UPDATE relations SET end_time = ?, note = ? WHERE id = ?",
+                (fallback_start, note, current["id"]),
+            )
+            created_closes += 1
+            continue
+        cid = characters.get(str(entry.get("character") or "").lower())
+        text = str(entry.get("text") or "").strip()
+        if cid is None or not text:
+            continue
+        row = conn.execute(
+            "SELECT id FROM facts WHERE character_id = ? AND end_time IS NULL AND text = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (cid, text),
+        ).fetchone()
+        if row is None:
+            row = conn.execute(
+                "SELECT id FROM facts WHERE character_id = ? AND end_time IS NULL AND text LIKE ? "
+                "ORDER BY id DESC LIMIT 1",
+                (cid, f"%{text}%"),
+            ).fetchone()
+        if row is None:
+            continue
+        close_fact(conn, row["id"], fallback_start)
+        trace = str(entry.get("trace") or "").strip()
+        if trace:
+            add_fact(conn, trace, fallback_start, kind="state", character_id=cid)
+        created_closes += 1
+
     applied_mutations = 0
     rejected: list[dict] = []
     for entry in proposals.get("mutations", []):
@@ -302,6 +381,7 @@ def apply_proposals(conn: sqlite3.Connection, proposals: dict) -> dict:
         "interactions": created_interactions,
         "events": created_events,
         "notes": created_notes,
+        "closes": created_closes,
         "mutations": applied_mutations,
         "mutations_rejected": len(rejected),
         "processed": processed,
