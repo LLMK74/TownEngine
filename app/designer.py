@@ -5,7 +5,7 @@ import sqlite3
 from .facts import add_fact
 from .mutator import apply_mutation, record_rejected, resolve_location_id
 
-DESIGNER_VERSION = 2
+DESIGNER_VERSION = 3
 
 RESEARCH_SYSTEM = """Tu es l'assistant d'un monde de roleplay. On te donne les grands traits
 d'un futur personnage et l'état du monde. Repère ce qui est pertinent pour bien l'intégrer :
@@ -24,8 +24,8 @@ avec le JSON strict :
 "beliefs": ["ce qu'il croit, sait ou se représente (vraies ou fausses)"],
 "goals": ["ses buts, projets, intentions"]}
 Règles :
-- Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
-  croyance ou but en une phrase, pour tenir dans la place de génération disponible.
+- Sois concis : description et personnalité en 2 à 4 phrases, note de relation, croyance
+  ou but en une à deux phrases, pour tenir dans la place de génération disponible.
 - "occupations" : 0 à 2 éléments, une phrase chacun — son ou ses activités principales
   (travail, rôle dans le monde, talent qui le définit) ; liste vide si rien n'est logique.
 - "beliefs" et "goals" : 0 à 3 éléments, cohérents avec les grands traits ; liste vide si
@@ -322,7 +322,8 @@ et réponds UNIQUEMENT avec le JSON strict :
 "beliefs": ["nouvelle croyance ou info désormais portée par le personnage"],
 "goals": ["nouveau but ou projet"]}
 Règles :
-- Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une phrase,
+- Sois concis : description et personnalité en 2 à 4 phrases, note de relation en une à
+  deux phrases,
   pour tenir dans la place de génération disponible.
 - "occupations", "beliefs" et "goals" : seulement les NOUVEAUX éléments à ajouter (les
   existants sont conservés) ; listes vides si la consigne n'en introduit pas.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=47">
+  <link rel="stylesheet" href="/style.css?v=48">
 </head>
 <body>
   <main class="layout">
@@ -150,7 +150,7 @@
                   <option value="belief">Croyance</option>
                   <option value="goal">But</option>
                 </select>
-                <input id="note-text" placeholder="Note (ex : croit que Mira a été enlevée)">
+                <textarea id="note-text" rows="2" placeholder="Note (ex : croit que Mira a été enlevée)"></textarea>
               </div>
               <p id="note-edit-note" class="muted hidden"></p>
               <button type="submit" id="note-submit">Ajouter la note</button>
@@ -159,7 +159,7 @@
             <h3>Déplacement</h3>
             <form id="move-form" class="char-form">
               <select id="move-location"></select>
-              <input id="move-reason" placeholder="Raison (ex : kidnappée, part au travail…)">
+              <textarea id="move-reason" rows="2" placeholder="Raison (ex : kidnappée, part au travail…)"></textarea>
               <button type="submit">Déplacer</button>
               <p id="move-status" class="muted"></p>
             </form>
@@ -175,7 +175,7 @@
               <input id="sched-end" type="time" required>
               <select id="sched-location"></select>
             </div>
-            <input id="sched-activity" placeholder="Activité (ex : travail, apéro…)">
+            <textarea id="sched-activity" rows="2" placeholder="Activité (ex : travail, apéro…)"></textarea>
             <p id="sched-edit-note" class="muted hidden"></p>
             <button type="submit" id="sched-submit">Ajouter la règle</button>
             <button type="button" id="sched-edit-cancel" class="secondary hidden">Annuler la modification</button>
@@ -191,7 +191,7 @@
               <input id="ov-time-start" type="time" title="Heure de début (optionnel, vide = journée entière)">
               <input id="ov-time-end" type="time" title="Heure de fin (optionnel, vide = journée entière)">
             </div>
-            <input id="ov-reason" placeholder="Motif (ex : enlevé, malade…)">
+            <textarea id="ov-reason" rows="2" placeholder="Motif (ex : enlevé, malade…)"></textarea>
             <p id="ov-edit-note" class="muted hidden"></p>
             <button type="submit" id="ov-submit">Ajouter l'exception</button>
             <button type="button" id="ov-edit-cancel" class="secondary hidden">Annuler la modification</button>
@@ -239,7 +239,7 @@
       <select id="move-scene-location"></select>
       <label class="muted">Personnages de la prochaine scène</label>
       <ul id="move-scene-characters" class="characters"></ul>
-      <input id="move-scene-note" placeholder="Raison du déplacement (optionnel)">
+      <textarea id="move-scene-note" rows="2" placeholder="Raison du déplacement (optionnel)"></textarea>
       <label class="muted extract-row"><input type="checkbox" id="move-scene-extract" checked> Extraire les faits</label>
       <div class="session-row">
         <button type="button" id="move-scene-confirm">Terminer</button>
@@ -299,6 +299,6 @@
       <p id="mutate-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=47"></script>
+  <script src="/app.js?v=48"></script>
 </body>
 </html>
