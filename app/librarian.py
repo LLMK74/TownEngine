@@ -8,22 +8,33 @@ from .facts import add_fact, close_fact
 from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
 
-LIBRARIAN_VERSION = 3
+LIBRARIAN_VERSION = 4
 
 LIBRARIAN_SYSTEM = """Tu es l'archiviste d'un monde de roleplay. On te donne les derniers échanges
 d'une conversation avec leur date dans le monde. Extrais uniquement les informations durables au
 format JSON strict :
-{"interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu ou null", "summary": "résumé factuel", "importance": 2}],
- "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "résumé factuel", "importance": 1}],
+{"interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu ou null", "summary": "récit factuel de 2 à 3 phrases", "importance": 2}],
+ "events": [{"characters": ["Nom1"], "start": "YYYY-MM-DDTHH:MM", "end": null, "summary": "récit factuel de 2 à 3 phrases", "importance": 1}],
  "notes": [{"character": "Nom", "kind": "belief", "content": "texte"}],
  "closes": [],
  "mutations": []}
 Règles :
 - interactions = échanges notables ENTRE deux personnages ou plus ; events = faits concernant un seul personnage ou le monde.
+- Historise : chaque fait durable est enregistré dans SA PROPRE entrée. Ne fusionne pas des
+  événements similaires, ne résume pas plusieurs faits en une seule entrée, ne déduis rien
+  du passé déjà archivé.
+- summary : 2 à 3 phrases factuelles. La première dit ce qui s'est passé (qui, quoi, où).
+  Les suivantes ajoutent le contexte utile présent dans les échanges : ce qui a été dit ou
+  promis, les conditions, les réactions visibles, ce que cela implique pour la suite.
+  Exemple : « Mira a annoncé à Jane qu'elle quittait son poste à la Tour Meridian. Elle a
+  expliqué qu'elle se sentait épuisée depuis son enlèvement. Jane lui a proposé de l'héberger
+  quelques jours. » Pas un simple intitulé (« départ de Mira »).
 - importance : 1 anodin, 2 notable, 3 majeur.
 - notes = ce qu'un personnage porte désormais en tête : "belief" (ce qu'il croit vrai ou faux,
   une info apprise, une rumeur), "goal" (un but, un projet, une intention), "state" (son état
-  physique ou mental durable : blessé, en fuite, méfiant). Une note par personnage, courte.
+  physique ou mental durable : blessé, en fuite, méfiant). Une note par personnage, une à deux
+  phrases complètes avec son objet et sa nuance (ex. « croit que Mira a été enlevée par des
+  inconnus et craint pour sa vie » plutôt que « inquiétude »).
 - closes = les notes et relations listées dans « Notes actuelles » et « Relations actuelles »
   qui ne sont PLUS VRAIES à la fin des échanges. Pour une note : {"character": "Nom",
   "text": "libellé EXACT de la note", "trace": "ce qui reste vrai ensuite, optionnel"}

@@ -204,7 +204,7 @@ GLOBAL_SYSTEM = """Tu es le narrateur d'un monde de roleplay. On te donne la pé
 les déplacements de chaque personnage et les co-présences détectées (personnages au même lieu au
 même moment). Réponds en JSON strict :
 {"resume": "3 à 5 phrases en français, troisième personne, racontant la période pour le monde entier",
- "interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu", "summary": "ce qui s'est dit ou s'est passé", "importance": 1}]}
+ "interactions": [{"characters": ["Nom1", "Nom2"], "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "location": "Nom du lieu", "summary": "récit de 2 à 3 phrases de ce qui s'est dit ou s'est passé", "importance": 1}]}
 Règles : une interaction seulement si la co-présence a quelque chose de notable. Une rencontre
 est notable si : les deux personnes ne se fréquentent pas habituellement, quelque chose d'inhabituel
 ou d'important s'est dit ou s'est passé, l'un des deux voit ou apprend quelque chose de nouveau,
@@ -212,8 +212,9 @@ un événement récent du journal a des conséquences ici, ou si quelque chose d
 à l'un des personnages (bonne nouvelle, accident, danger, gain, dispute, aide apportée…).
 Deux collègues qui travaillent côte à côte toute la journée ou deux personnes qui dorment au même
 endroit ne sont PAS notables. N'invente pas de déplacement.
-Sois concis : "resume" en 3 à 5 phrases, chaque "summary" en une à deux phrases. Si les
-co-présences sont nombreuses, ne garde que les 12 plus notables (priorité aux importance 2-3).
+Sois concis : "resume" en 3 à 5 phrases, chaque "summary" en 2 à 3 phrases factuelles
+(pas un simple intitulé). Si les co-présences sont nombreuses, ne garde que les 12 plus
+notables (priorité aux importance 2-3).
 Réponds UNIQUEMENT avec le JSON."""
 
 

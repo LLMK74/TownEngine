@@ -570,7 +570,8 @@ textarea, input, select, button {
   gap: .4rem;
 }
 
-.note-fields input { flex: 1; }
+.note-fields input,
+.note-fields textarea { flex: 1; }
 
 .detail-history {
   margin-top: 1rem;
