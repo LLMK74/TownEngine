@@ -77,21 +77,24 @@ class LLMClient:
         self.thinking = thinking
         self.thinking_max_tokens = thinking_max_tokens
 
-    def build_payload(self, messages: list[dict], max_tokens: int) -> dict:
-        if self.thinking:
+    def build_payload(self, messages: list[dict], max_tokens: int, thinking: bool | None = None) -> dict:
+        enabled = self.thinking if thinking is None else thinking
+        if enabled:
             max_tokens = max(max_tokens, self.thinking_max_tokens)
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": True,
             "max_tokens": max_tokens,
-            "chat_template_kwargs": {"enable_thinking": self.thinking},
+            "chat_template_kwargs": {"enable_thinking": enabled},
         }
         payload.update(self.samplers)
         return payload
 
-    async def stream_chat(self, messages: list[dict], max_tokens: int = 1024) -> AsyncIterator[str]:
-        payload = self.build_payload(messages, max_tokens)
+    async def stream_chat(
+        self, messages: list[dict], max_tokens: int = 1024, thinking: bool | None = None
+    ) -> AsyncIterator[str]:
+        payload = self.build_payload(messages, max_tokens, thinking)
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 async with client.stream(

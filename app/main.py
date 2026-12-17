@@ -235,7 +235,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             "dry_multiplier": config.llm_dry_multiplier,
             "dry_penalty_last_n": config.llm_dry_range,
         },
-        thinking=config.llm_thinking,
+        thinking=config.llm_thinking_world,
         thinking_max_tokens=config.llm_thinking_max_tokens,
     )
     app.state.kev = KevController(config.kev_url, config.kev_model, provider=config.kev_provider)
@@ -1288,7 +1288,9 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             collected: list[str] = []
             reply_tokens = max(64, config.max_reply_chars // config.chars_per_token + 96)
             try:
-                async for delta in app.state.llm.stream_chat(llm_messages, max_tokens=reply_tokens):
+                async for delta in app.state.llm.stream_chat(
+                    llm_messages, max_tokens=reply_tokens, thinking=config.llm_thinking_scene
+                ):
                     collected.append(delta)
                     yield {"type": "delta", "character": responder["name"], "text": delta}
             except LLMError as exc:

@@ -56,6 +56,17 @@ class TestBuildPayload:
         assert payload["chat_template_kwargs"] == {"enable_thinking": True}
         assert payload["max_tokens"] == 3072
 
+    def test_thinking_override_per_call(self):
+        client = make_client(thinking=True, thinking_max_tokens=3072)
+        messages = [{"role": "user", "content": "bonjour"}]
+        payload = client.build_payload(messages, 170, thinking=False)
+        assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+        assert payload["max_tokens"] == 170
+        client = make_client()
+        payload = client.build_payload(messages, 170, thinking=True)
+        assert payload["chat_template_kwargs"] == {"enable_thinking": True}
+        assert payload["max_tokens"] == 3072
+
 
 class TestThinkingFilter:
     def test_passthrough(self):

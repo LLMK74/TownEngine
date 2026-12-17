@@ -36,7 +36,7 @@ GLOBAL_REPLY = json.dumps(
 
 
 class GlobalLLM:
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         if "archiviste" in messages[0]["content"]:
             yield "{}"
         elif "narrateur d'un monde" in messages[0]["content"]:
@@ -211,7 +211,7 @@ def test_global_skip_full_flow(tmp_path):
 
 def test_global_skip_without_session_and_llm_garbage(tmp_path):
     class GarbageLLM:
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             yield "Je ne sais pas produire du JSON."
 
     client = make_client(tmp_path, llm=GarbageLLM())
@@ -232,7 +232,7 @@ def test_global_skip_without_session_and_llm_garbage(tmp_path):
 
 def test_global_skip_triage_filters_meetings(tmp_path):
     class TriageNoneLLM:
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             if "trieur" in messages[0]["content"]:
                 yield '{"notable": []}'
             else:

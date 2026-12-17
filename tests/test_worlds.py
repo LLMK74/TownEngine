@@ -186,5 +186,5 @@ def test_duplicate_world_keeps_definition_drops_played(tmp_path):
 
 
 class SilentLLM:
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield "{}"

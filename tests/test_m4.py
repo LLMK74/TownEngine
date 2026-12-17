@@ -10,7 +10,7 @@ class MultiLLM:
     def __init__(self):
         self.calls = []
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         self.calls.append(messages)
         system = messages[0]["content"]
         marker = "INCONNU"
@@ -221,7 +221,7 @@ def test_speaker_prefix_stripped_from_reply(tmp_path):
         def __init__(self):
             self.calls = []
 
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             self.calls.append(messages)
             yield "Lena : Bonjour Tom, bienvenue à la bibliothèque."
 

@@ -13,7 +13,7 @@ from app.prompt import build_system_prompt
 
 
 class FakeLLM:
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield "{}"
 
 
@@ -166,7 +166,7 @@ class ScriptedLLM:
     def __init__(self, reply):
         self.reply = reply
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield self.reply
 
 

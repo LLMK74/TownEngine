@@ -11,7 +11,7 @@ class FakeLLM:
     def __init__(self):
         self.calls = []
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         self.calls.append(messages)
         for chunk in ["Bonsoir", " !"]:
             yield chunk
@@ -114,7 +114,7 @@ def test_chat_rejects_bad_role(tmp_path):
 
 def test_llm_error_is_surfaced(tmp_path):
     class BrokenLLM:
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             raise LLMError("kobold injoignable")
             yield ""
 

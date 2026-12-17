@@ -9,7 +9,7 @@ class ScriptedLLM:
     def __init__(self, reply):
         self.reply = reply
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield self.reply
 
 
@@ -92,7 +92,7 @@ def test_librarian_assistant_author_uses_message_character(tmp_path):
     conn.commit()
 
     class CaptureLLM:
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             capture.append(messages[-1]["content"])
             yield "{}"
 
