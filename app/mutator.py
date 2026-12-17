@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from .dates_fr import WEEKDAYS_FR
+from .facts import add_fact
 from .schedule import iso_minutes
 
 MUTATOR_VERSION = 2
@@ -119,9 +120,9 @@ def build_mutator_messages(
     if positions:
         lines.append("Positions actuelles : " + "; ".join(positions))
     recent = [
-        f"[{row['timestamp_world']}] {row['summary']}"
+        f"[{row['start_time']}] {row['text']}"
         for row in conn.execute(
-            "SELECT timestamp_world, summary FROM events "
+            "SELECT start_time, text FROM facts "
             "WHERE kind IN ('fact', 'mutation', 'skip', 'skip_global') "
             "ORDER BY id DESC LIMIT 8"
         ).fetchall()
@@ -209,10 +210,14 @@ def _record(
             MUTATOR_VERSION,
         ),
     )
-    conn.execute(
-        "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance) "
-        "VALUES (?, NULL, 'mutation', ?, ?, ?, 3)",
-        (when, character_ids, location_id, summary),
+    add_fact(
+        conn,
+        summary,
+        when,
+        kind="mutation",
+        character_ids=character_ids,
+        location_id=location_id,
+        importance=3,
     )
 
 
@@ -389,10 +394,7 @@ def apply_mutation(
         if not trait:
             return False, "trait requis"
         kind = str(entry.get("note_kind") or "state").strip() or "state"
-        conn.execute(
-            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
-            (cid, trait, kind, when),
-        )
+        add_fact(conn, trait, when, kind=kind, character_id=cid)
         lead = {"belief": "croit désormais que", "goal": "nouveau but"}.get(kind, "nouveau trait")
         summary = f"{_name_of(characters, cid)} : {lead} « {trait} »"
         _record(conn, when, kind, entry, str(cid), None, summary, source_start, source_end, model)

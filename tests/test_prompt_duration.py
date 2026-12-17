@@ -57,11 +57,11 @@ def test_prompt_annotates_relation_and_trait_durations(tmp_path):
         (mira, tom),
     )
     conn.execute(
-        "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, 'fatiguée', 'state', '2087-03-13T08:00')",
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'fatiguée', 'state', '2087-03-13T08:00')",
         (mira,),
     )
     conn.execute(
-        "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, 'retrouver son frère', 'goal', '2087-03-01T08:00')",
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'retrouver son frère', 'goal', '2087-03-01T08:00')",
         (mira,),
     )
     conn.commit()

@@ -2,6 +2,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from .designer import _parse_json_candidates
+from .facts import query as query_facts
 from .schedule import describe_plan, iso_minutes
 
 SKIP_SYSTEM = (
@@ -20,13 +21,13 @@ SKIP_SYSTEM = (
 def recent_events(conn, t0: datetime, t1: datetime, limit: int = 5) -> list[str]:
     t0s, t1s = iso_minutes(t0), iso_minutes(t1)
     rows = conn.execute(
-        "SELECT * FROM events WHERE superseded_by IS NULL AND timestamp_world < ? "
-        "AND COALESCE(time_end, timestamp_world) > ? ORDER BY timestamp_world DESC LIMIT ?",
+        "SELECT * FROM facts WHERE superseded_by IS NULL AND start_time < ? "
+        "AND COALESCE(end_time, start_time) > ? ORDER BY start_time DESC LIMIT ?",
         (t1s, t0s, limit),
     ).fetchall()
     lines = []
     for row in rows:
-        lines.append(f"- [{row['timestamp_world']}] {row['summary']}")
+        lines.append(f"- [{row['start_time']}] {row['text']}")
     return lines
 
 
@@ -157,15 +158,16 @@ def character_context(conn: sqlite3.Connection, character_ids: set[int]) -> list
             if len(description) > 160:
                 description = description[:160].rstrip() + "…"
             parts.append(description)
-        traits = conn.execute(
-            "SELECT trait, kind FROM character_traits WHERE character_id = ? AND end_time IS NULL "
-            "ORDER BY id",
-            (character_id,),
-        ).fetchall()
+        traits = query_facts(
+            conn,
+            character_id=character_id,
+            open_only=True,
+            limit=50,
+        )
         labels = {"state": "état", "belief": "croit", "goal": "buts"}
         grouped: dict[str, list[str]] = {}
         for row in traits:
-            grouped.setdefault(row["kind"] or "state", []).append(row["trait"])
+            grouped.setdefault(row["kind"] or "state", []).append(row["text"])
         for kind in ("state", "belief", "goal"):
             if grouped.get(kind):
                 parts.append(f"{labels.get(kind, kind)} : " + ", ".join(grouped[kind]))

@@ -65,7 +65,7 @@ def test_mutation_schedule_override_applied(tmp_path):
     assert row["character_id"] == mira
     assert row["reason"] == "enlèvement"
     assert conn.execute("SELECT COUNT(*) FROM mutations").fetchone()[0] == 1
-    assert conn.execute("SELECT kind FROM events WHERE kind = 'mutation'").fetchone()
+    assert conn.execute("SELECT kind FROM facts WHERE kind = 'mutation'").fetchone()
 
 
 def test_mutation_unknown_character_skipped(tmp_path):
@@ -83,8 +83,8 @@ def test_mutation_unknown_character_skipped(tmp_path):
     )
     result = asyncio.run(extract(conn, ScriptedLLM(reply), session, "local"))
     assert result["mutations"] == 1
-    traits = conn.execute("SELECT trait FROM character_traits").fetchall()
-    assert [t["trait"] for t in traits] == ["méfiante"]
+    traits = conn.execute("SELECT text FROM facts WHERE character_id IS NOT NULL").fetchall()
+    assert [t["text"] for t in traits] == ["méfiante"]
 
 
 def test_mutation_location_move_and_create(tmp_path):
@@ -245,7 +245,7 @@ def test_prompt_includes_traits_and_relations(tmp_path):
 
     conn, mira, tom, bar, city, rule, session = make_world(tmp_path)
     conn.execute(
-        "INSERT INTO character_traits (character_id, trait, start_time) VALUES (?, 'méfiante', '2087-03-22T10:00')",
+        "INSERT INTO facts (character_id, text, start_time) VALUES (?, 'méfiante', '2087-03-22T10:00')",
         (mira,),
     )
     conn.execute(
@@ -364,7 +364,7 @@ def test_mutator_context_includes_recent_events_and_positions(tmp_path):
 
     conn, mira, tom, bar, city, rule, session = make_world(tmp_path)
     conn.execute(
-        "INSERT INTO events (timestamp_world, kind, character_ids, summary) "
+        "INSERT INTO facts (start_time, kind, character_ids, text) "
         "VALUES ('2087-03-22T16:46', 'fact', ?, 'Mira a été enlevée par deux hommes cagoulés')",
         (str(mira),),
     )

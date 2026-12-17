@@ -18,6 +18,8 @@ def main(argv: list[str] | None = None) -> None:
             return
         conn.execute("DELETE FROM messages")
         conn.execute("DELETE FROM events")
+        conn.execute("DELETE FROM facts")
+        conn.execute("DELETE FROM character_traits")
         conn.execute("DELETE FROM interactions")
         conn.execute("DELETE FROM location_history")
         conn.execute("DELETE FROM schedule_overrides")

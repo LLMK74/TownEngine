@@ -78,8 +78,8 @@ def test_extract_creates_memories_with_provenance(tmp_path):
     assert interaction["model"] == "test-model"
     assert interaction["prompt_version"] == LIBRARIAN_VERSION
 
-    event = conn.execute("SELECT * FROM events WHERE kind = 'fact'").fetchone()
-    assert event["summary"] == "Mira a perdu son médaillon"
+    event = conn.execute("SELECT * FROM facts WHERE kind = 'fact'").fetchone()
+    assert event["text"] == "Mira a perdu son médaillon"
     assert event["character_ids"] == str(mira)
     assert conn.execute("SELECT last_extracted_id FROM sessions WHERE id = ?", (session,)).fetchone()["last_extracted_id"] == 2
 

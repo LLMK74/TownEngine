@@ -61,15 +61,15 @@ def test_apply_design_full(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM schedules WHERE character_id = ?", (row["id"],)).fetchone()[0] == 2
     assert conn.execute("SELECT COUNT(*) FROM location_history WHERE character_id = ?", (row["id"],)).fetchone()[0] == 1
     occupations = conn.execute(
-        "SELECT trait FROM character_traits WHERE character_id = ? AND kind = 'state' ORDER BY id",
+        "SELECT text FROM facts WHERE character_id = ? AND kind = 'state' ORDER BY id",
         (row["id"],),
     ).fetchall()
-    assert [o["trait"] for o in occupations] == ["secrétaire à la Tour Meridian", "habituée du Bar Le Zinc"]
+    assert [o["text"] for o in occupations] == ["secrétaire à la Tour Meridian", "habituée du Bar Le Zinc"]
     intro = conn.execute(
-        "SELECT * FROM events WHERE kind = 'fact' AND character_ids = ?",
+        "SELECT * FROM facts WHERE kind = 'fact' AND character_ids = ?",
         (str(row["id"]),),
     ).fetchone()
-    assert intro["summary"].startswith("Jane")
+    assert intro["text"].startswith("Jane")
     relation = conn.execute(
         "SELECT status FROM relations WHERE character_a = ? AND character_b = ?",
         sorted([tom, row["id"]]),
@@ -235,14 +235,14 @@ def test_apply_adaptation_replaces_schedules(tmp_path):
     assert len(schedules) == 1
     assert schedules[0]["activity"] == "nouveau poste"
     intro = conn.execute(
-        "SELECT summary FROM events WHERE character_ids = ?", (str(tom),)
+        "SELECT text FROM facts WHERE character_ids = ?", (str(tom),)
     ).fetchall()
-    assert any("changé de poste" in row["summary"] for row in intro)
+    assert any("changé de poste" in row["text"] for row in intro)
     occupation = conn.execute(
-        "SELECT trait FROM character_traits WHERE character_id = ? AND kind = 'state'",
+        "SELECT text FROM facts WHERE character_id = ? AND kind = 'state'",
         (tom,),
     ).fetchone()
-    assert occupation["trait"] == "analyste à la Tour Meridian"
+    assert occupation["text"] == "analyste à la Tour Meridian"
 
 
 class AdaptLLM:

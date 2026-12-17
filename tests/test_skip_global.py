@@ -115,7 +115,7 @@ def test_build_triage_messages_lists_indexed_meetings():
     conn.row_factory = sqlite3.Row
     conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT)")
     conn.execute("CREATE TABLE locations (id INTEGER PRIMARY KEY, name TEXT)")
-    conn.execute("CREATE TABLE events (id INTEGER PRIMARY KEY, timestamp_world TEXT, time_end TEXT, superseded_by TEXT, character_ids TEXT, summary TEXT)")
+    conn.execute("CREATE TABLE facts (id INTEGER PRIMARY KEY, character_id INTEGER, character_ids TEXT DEFAULT '', text TEXT, kind TEXT DEFAULT 'fact', start_time TEXT, end_time TEXT, superseded_by TEXT)")
     conn.execute("CREATE TABLE relations (id INTEGER PRIMARY KEY, character_a INTEGER, character_b INTEGER, status TEXT, start_time TEXT, end_time TEXT, note TEXT DEFAULT '')")
     conn.execute("INSERT INTO characters VALUES (1, 'Mira')")
     conn.execute("INSERT INTO characters VALUES (2, 'Victor')")
@@ -136,10 +136,10 @@ def test_character_context_includes_description_and_traits():
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     conn.execute("CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT, description TEXT)")
-    conn.execute("CREATE TABLE character_traits (id INTEGER PRIMARY KEY, character_id INTEGER, trait TEXT, kind TEXT DEFAULT 'state', start_time TEXT, end_time TEXT)")
+    conn.execute("CREATE TABLE facts (id INTEGER PRIMARY KEY, character_id INTEGER, character_ids TEXT DEFAULT '', text TEXT, kind TEXT DEFAULT 'state', start_time TEXT, end_time TEXT, superseded_by TEXT)")
     conn.execute("INSERT INTO characters VALUES (1, 'Jason', 'Étudiant à l''université, fils de GoodVibes Inc.')")
     conn.execute("INSERT INTO characters VALUES (2, 'Jay', NULL)")
-    conn.execute("INSERT INTO character_traits VALUES (1, 1, 'curieux', 'state', '2087-04-07T08:00', NULL)")
+    conn.execute("INSERT INTO facts VALUES (1, 1, '', 'curieux', 'state', '2087-04-07T08:00', NULL, NULL)")
 
     lines = character_context(conn, {1, 2})
     assert lines[0] == "- Jason — Étudiant à l'université, fils de GoodVibes Inc. — état : curieux"

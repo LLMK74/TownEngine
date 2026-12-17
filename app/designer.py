@@ -2,6 +2,7 @@ import json
 import re
 import sqlite3
 
+from .facts import add_fact
 from .mutator import apply_mutation, record_rejected, resolve_location_id
 
 DESIGNER_VERSION = 2
@@ -145,9 +146,9 @@ def _world_lines(conn: sqlite3.Connection) -> list[str]:
 
 def _recent_events(conn: sqlite3.Connection, limit: int = 10) -> list[str]:
     return [
-        f"[{row['timestamp_world']}] {row['summary']}"
+        f"[{row['start_time']}] {row['text']}"
         for row in conn.execute(
-            "SELECT timestamp_world, summary FROM events "
+            "SELECT start_time, text FROM facts "
             "WHERE kind IN ('fact', 'mutation', 'skip', 'skip_global') "
             "ORDER BY id DESC LIMIT ?",
             (limit,),
@@ -238,10 +239,14 @@ def apply_design(
             (character_id, home_id, when),
         )
     if intro:
-        conn.execute(
-            "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance) "
-            "VALUES (?, NULL, 'fact', ?, ?, ?, 2)",
-            (when, str(character_id), home_id, intro),
+        add_fact(
+            conn,
+            intro,
+            when,
+            kind="fact",
+            character_ids=str(character_id),
+            location_id=home_id,
+            importance=2,
         )
     characters = {
         row["name"].lower(): row["id"]
@@ -287,10 +292,7 @@ def apply_design(
             text = str(item or "").strip()
             if not text:
                 continue
-            conn.execute(
-                "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
-                (character_id, text, kind, when),
-            )
+            add_fact(conn, text, when, kind=kind, character_id=character_id)
             details.append(f"{name} : {label} « {text} »")
     return (
         {
@@ -367,9 +369,9 @@ def build_adapter_messages(
         lines.append("Emploi du temps actuel :")
         lines.extend(schedules)
     traits = [
-        row["trait"]
+        row["text"]
         for row in conn.execute(
-            "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+            "SELECT text FROM facts WHERE character_id = ? AND end_time IS NULL "
             "AND (kind = 'state' OR kind IS NULL) "
             "ORDER BY id DESC LIMIT 5",
             (character["id"],),
@@ -379,9 +381,9 @@ def build_adapter_messages(
         lines.append("État actuel : " + ", ".join(traits))
     for key, kind in (("Croyances actuelles", "belief"), ("Buts actuels", "goal")):
         values = [
-            row["trait"]
+            row["text"]
             for row in conn.execute(
-                "SELECT trait FROM character_traits WHERE character_id = ? AND end_time IS NULL "
+                "SELECT text FROM facts WHERE character_id = ? AND end_time IS NULL "
                 "AND kind = ? ORDER BY id DESC LIMIT 5",
                 (character["id"], kind),
             ).fetchall()
@@ -485,18 +487,11 @@ def apply_adaptation(
             text = str(item or "").strip()
             if not text:
                 continue
-            conn.execute(
-                "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
-                (character_id, text, kind, when),
-            )
+            add_fact(conn, text, when, kind=kind, character_id=character_id)
             details.append(f"{character['name']} : {label} « {text} »")
     intro = str(proposal.get("intro") or "").strip()
     if intro:
-        conn.execute(
-            "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance) "
-            "VALUES (?, NULL, 'fact', ?, NULL, ?, 2)",
-            (when, str(character_id), intro),
-        )
+        add_fact(conn, intro, when, kind="fact", character_ids=str(character_id), importance=2)
     return (
         {
             "id": character_id,
