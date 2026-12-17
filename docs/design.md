@@ -47,6 +47,25 @@ Décision de design, en trois niveaux strictement séparés :
 table (occurrences multi-sujets avec source transcript ; lien à deux) mais relèvent du même
 concept — fusion possible plus tard si besoin.
 
+### Vue du personnage (décision livrée)
+
+Le prompt actuel balance relations/faits/croyances/schedule directement : c'est une vue du monde,
+pas encore une sélection. La construction est donc découpée pour garder cette évolution ouverte :
+
+1. **`character_view.world_state`** lit l'état du monde et produit un **instantané sérialisable en
+   JSON** (identité, lieu + depuis, activité, notes ouvertes avec durée, relations ouvertes,
+   routine) — aucune mise en forme.
+2. **`character_view.render`** transforme l'instantané en markdown (sections État actuel / Ce que
+   tu sais et crois / Tes buts / Relations / Situation). Sélection aujourd'hui déterministe et
+   raisonnable (15 notes ouvertes, relations ouvertes).
+3. **`prompt.build_system_prompt`** assemble : en-tête, style, règles du monde, personnage,
+   « Comment incarner », vue du personnage, éléments de scène (lieu, interlocuteur,
+   multi-persos), souvenirs, marqueur de fin, instructions de réplique.
+
+La couture est entre 1/2 et 3 : un sélecteur LLM pourrait lire l'instantané (1) et produire
+lui-même la partie personnage du prompt avec les infos qu'il juge pertinentes, sans toucher au
+reste. Pas de LLM ici tant que ça n'apporte rien.
+
 ### Fermetures à l'extraction (décision livrée)
 
 Le librarian voit désormais les **notes actuelles** et **relations actuelles** dans son contexte

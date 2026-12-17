@@ -2,10 +2,9 @@ import re
 import sqlite3
 from datetime import datetime
 
-from .dates_fr import format_elapsed, format_world_date
-from .facts import query as query_facts
+from .character_view import location_path, render as render_world_view, world_state
+from .dates_fr import format_elapsed
 from .memory import _keywords, format_memories, relevant_memories
-from .schedule import resolve_at, schedule_summary
 
 SYSTEM_HEADER = (
     "Tu es le moteur de roleplay. Tu incarnes le personnage indiqué : ne parle "
@@ -57,23 +56,6 @@ def session_participants(conn: sqlite3.Connection, session_id: int) -> list[sqli
     return [row] if row else []
 
 
-def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
-    if location_id is None:
-        return "Inconnu"
-    parts: list[str] = []
-    seen: set[int] = set()
-    current = conn.execute("SELECT * FROM locations WHERE id = ?", (location_id,)).fetchone()
-    while current is not None and current["id"] not in seen:
-        seen.add(current["id"])
-        parts.append(current["name"])
-        current = (
-            conn.execute("SELECT * FROM locations WHERE id = ?", (current["parent_id"],)).fetchone()
-            if current["parent_id"] is not None
-            else None
-        )
-    return " > ".join(reversed(parts))
-
-
 def build_system_prompt(
     conn: sqlite3.Connection,
     character: sqlite3.Row,
@@ -87,14 +69,8 @@ def build_system_prompt(
     variation_notice: str | None = None,
     kev_guide: str | None = None,
 ) -> str:
-    resolved, activity, _kind = resolve_at(conn, character["id"], world_time)
-    location_id = resolved if resolved is not None else character["current_location_id"]
-    where = location_path(conn, location_id)
-    location_desc = ""
-    if location_id is not None:
-        row = conn.execute("SELECT description FROM locations WHERE id = ?", (location_id,)).fetchone()
-        if row and row["description"]:
-            location_desc = f"\n{row['description']}"
+    state = world_state(conn, character, world_time)
+    location_id = state["location"]["id"]
     sections = [SYSTEM_HEADER]
     sections.append(
         "## Style de réponse\n"
@@ -116,66 +92,7 @@ def build_system_prompt(
         f"Description : {character['description'] or 'non définie'}\n"
     )
     sections.append(INCARNATION_NOTE)
-    traits = query_facts(
-        conn,
-        character_id=character["id"],
-        open_only=True,
-        limit=15,
-    )
-    grouped: dict[str, list[str]] = {}
-    for t in traits:
-        elapsed = format_elapsed(t["start_time"], world_time)
-        entry = f"Depuis {elapsed} : {t['text']}" if elapsed else t["text"]
-        grouped.setdefault(t["kind"] or "state", []).append(entry)
-    trait_sections = {
-        "state": "## État actuel",
-        "belief": "## Ce que tu sais et crois",
-        "goal": "## Tes buts",
-    }
-    for kind, title in trait_sections.items():
-        if grouped.get(kind):
-            sections.append(title + "\n" + "\n".join(f"- {t}" for t in grouped[kind]) + "\n")
-    for kind, values in grouped.items():
-        if kind not in trait_sections and values:
-            sections.append(
-                f"## Notes ({kind})\n" + "\n".join(f"- {t}" for t in values) + "\n"
-            )
-    relations = conn.execute(
-        "SELECT c.name, r.status, r.start_time FROM relations r "
-        "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "
-        "WHERE (r.character_a = ? OR r.character_b = ?) AND r.end_time IS NULL",
-        (character["id"], character["id"], character["id"]),
-    ).fetchall()
-    if relations:
-        lines = []
-        for row in relations:
-            elapsed = format_elapsed(row["start_time"], world_time)
-            suffix = f", depuis {elapsed}" if elapsed else ""
-            lines.append(f"- {row['name']} : {row['status']}{suffix}")
-        sections.append("## Relations\n" + "\n".join(lines) + "\n")
-    routine = schedule_summary(conn, character["id"], world_time)
-    if routine:
-        sections.append(f"{routine}\n")
-    since_move = ""
-    if location_id == character["current_location_id"]:
-        row = conn.execute(
-            "SELECT start_time FROM location_history WHERE character_id = ? AND end_time IS NULL "
-            "ORDER BY id DESC LIMIT 1",
-            (character["id"],),
-        ).fetchone()
-        if row:
-            elapsed = format_elapsed(row["start_time"], world_time)
-            if elapsed:
-                since_move = f" (depuis {elapsed})"
-    situation = (
-        f"## Situation\n"
-        f"Date et heure dans le monde : {format_world_date(world_time)}\n"
-        f"Lieu : {where}{since_move}"
-    )
-    if activity:
-        situation += f"\nActivité en cours : {activity}"
-    situation += location_desc
-    sections.append(situation)
+    sections.append(render_world_view(state))
     if scene_location:
         sections.append(f"## Lieu de la scène\nLa conversation se déroule à : {scene_location}\n")
     others = [c for c in (scene or []) if c["id"] != character["id"]]
