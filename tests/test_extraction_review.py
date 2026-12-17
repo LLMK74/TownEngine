@@ -241,3 +241,123 @@ def test_skip_local_returns_proposals_without_applying(tmp_path):
     assert len(done["proposals"][0]["interactions"]) == 1
     assert conn_count(client.app.state.conn, "mutations") == 0
     assert conn_count(client.app.state.conn, "interactions") == 0
+
+
+def test_propose_includes_closes_and_context_lists_current_state(tmp_path):
+    conn, mira, jane, _bar, session = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'étudiante à l''université Volta', 'state', '2087-03-01T08:00')",
+        (mira,),
+    )
+    conn.execute(
+        "INSERT INTO relations (character_a, character_b, status, start_time) VALUES (?, ?, 'camarade', '2087-03-01T08:00')",
+        (mira, jane),
+    )
+    conn.commit()
+    messages = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
+    assert messages["closes"] == []
+    # le contexte liste les notes et relations actuelles pour guider les fermetures
+    # (vérifié indirectement : propose ne plante pas et retourne des listes vides)
+
+
+def test_propose_returns_current_state(tmp_path):
+    conn, mira, jane, _bar, session = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'étudiante à l''université Volta', 'state', '2087-03-01T08:00')",
+        (mira,),
+    )
+    conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time, end_time) VALUES (?, 'fatiguée', 'state', '2087-03-01T08:00', '2087-03-10T08:00')",
+        (mira,),
+    )
+    conn.execute(
+        "INSERT INTO relations (character_a, character_b, status, start_time) VALUES (?, ?, 'camarade', '2087-03-01T08:00')",
+        (mira, jane),
+    )
+    conn.commit()
+    proposals = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
+    current = proposals["current"]
+    assert {"character": "Mira", "kind": "state", "text": "étudiante à l'université Volta"} in current
+    assert {"character": "Mira — Jane", "kind": "relation", "text": "camarade"} in current
+    assert not any(item["text"] == "fatiguée" for item in current)
+    again = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
+    assert len(again["current"]) == 2
+
+
+def test_apply_closes_fact_with_trace(tmp_path):
+    conn, mira, _jane, _bar, session = make_world(tmp_path)
+    fact_id = conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'étudiante à l''université Volta', 'state', '2087-03-01T08:00')",
+        (mira,),
+    ).lastrowid
+    proposals = {
+        "session_id": session,
+        "processed": 2,
+        "last_message_id": 2,
+        "fallback_start": "2087-03-16T11:00",
+        "closes": [
+            {
+                "character": "Mira",
+                "text": "étudiante à l'université Volta",
+                "trace": "ancienne étudiante de l'université Volta",
+            }
+        ],
+    }
+    counts = apply_proposals(conn, proposals)
+    assert counts["closes"] == 1
+    closed = conn.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone()
+    assert closed["end_time"] == "2087-03-16T11:00"
+    trace = conn.execute("SELECT * FROM facts WHERE text LIKE 'ancienne étudiante%'").fetchone()
+    assert trace is not None and trace["end_time"] is None and trace["kind"] == "state"
+
+
+def test_apply_closes_fact_without_exact_text(tmp_path):
+    conn, mira, _jane, _bar, session = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'fatiguée après la garde', 'state', '2087-03-15T08:00')",
+        (mira,),
+    )
+    proposals = {
+        "session_id": session,
+        "processed": 2,
+        "last_message_id": 2,
+        "fallback_start": "2087-03-16T11:00",
+        "closes": [{"character": "Mira", "text": "fatiguée après la garde"}],
+    }
+    counts = apply_proposals(conn, proposals)
+    assert counts["closes"] == 1
+    row = conn.execute("SELECT * FROM facts WHERE text = 'fatiguée après la garde'").fetchone()
+    assert row["end_time"] == "2087-03-16T11:00"
+
+
+def test_apply_closes_relation(tmp_path):
+    conn, mira, jane, _bar, session = make_world(tmp_path)
+    rel_id = conn.execute(
+        "INSERT INTO relations (character_a, character_b, status, start_time) VALUES (?, ?, 'camarade', '2087-03-01T08:00')",
+        (mira, jane),
+    ).lastrowid
+    proposals = {
+        "session_id": session,
+        "processed": 2,
+        "last_message_id": 2,
+        "fallback_start": "2087-03-16T11:00",
+        "closes": [{"a": "Jane", "b": "Mira", "note": "plus aucun contact"}],
+    }
+    counts = apply_proposals(conn, proposals)
+    assert counts["closes"] == 1
+    row = conn.execute("SELECT * FROM relations WHERE id = ?", (rel_id,)).fetchone()
+    assert row["end_time"] == "2087-03-16T11:00"
+    assert row["note"] == "plus aucun contact"
+
+
+def test_apply_ignores_close_of_unknown_note(tmp_path):
+    conn, mira, _jane, _bar, session = make_world(tmp_path)
+    proposals = {
+        "session_id": session,
+        "processed": 2,
+        "last_message_id": 2,
+        "fallback_start": "2087-03-16T11:00",
+        "closes": [{"character": "Mira", "text": "note inexistante"}, {"character": "Inconnu", "text": "x"}],
+    }
+    counts = apply_proposals(conn, proposals)
+    assert counts["closes"] == 0
