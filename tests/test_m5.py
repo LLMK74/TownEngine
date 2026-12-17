@@ -9,7 +9,7 @@ class ScriptedLLM:
     def __init__(self, reply):
         self.reply = reply
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield self.reply
 
 
@@ -262,7 +262,7 @@ def test_librarian_input_lists_schedules_with_ids(tmp_path):
     conn, mira, tom, bar, city, rule, session = make_world(tmp_path)
 
     class CaptureLLM:
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             capture.append(messages[1]["content"])
             yield "{}"
 
@@ -306,7 +306,7 @@ def test_mutate_endpoint(tmp_path):
         def __init__(self):
             self.calls = []
 
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             self.calls.append(messages)
             yield json.dumps(
                 {

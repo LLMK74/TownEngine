@@ -65,7 +65,7 @@ def build_system_prompt(
     scene: list[sqlite3.Row] | None = None,
     persona: sqlite3.Row | None = None,
     scene_location: str | None = None,
-    max_reply_chars: int = 300,
+    max_reply_chars: int = 600,
     variation_notice: str | None = None,
     kev_guide: str | None = None,
 ) -> str:

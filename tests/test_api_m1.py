@@ -7,7 +7,7 @@ from app.main import create_app
 
 
 class FakeLLM:
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         if "archiviste" in messages[0]["content"]:
             yield '{}'
             return
@@ -117,7 +117,7 @@ def test_skip_local_produces_event_narrator_message_and_clock(tmp_path):
 
 def test_skip_local_falls_back_when_llm_fails(tmp_path):
     class BrokenLLM:
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             raise RuntimeError("injoignable")
             yield ""
 

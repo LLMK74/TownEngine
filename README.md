@@ -74,7 +74,8 @@ dry_range = 2048
 # Mode thinking (modèles hybrides type Gemma 4) : passe enable_thinking au template de chat.
 # Nécessite koboldcpp lancé avec --jinja (le template du GGUF gère le thinking).
 # Les blocs de raisonnement sont filtrés de la sortie, quel que soit le réglage.
-thinking = false
+thinking_world = true             # extraction, skips, mutations, designer…
+thinking_scene = false            # répliques pendant la scène (le thinking ralentit la discussion)
 thinking_max_tokens = 3072        # budget min de génération quand thinking est actif
 
 [world]
@@ -82,7 +83,7 @@ start_time = "2087-03-15T08:00"   # date/heure de départ des nouveaux mondes
 minutes_per_message = 2           # avancée du temps par échange (0 = pause par défaut)
 
 [context]
-max_reply_chars = 300             # taille max d'une réplique de personnage
+max_reply_chars = 600             # taille max d'une réplique de personnage
 max_context_tokens = 24576        # limite totale du prompt envoyé au LLM (contexte chargé dans koboldcpp)
 recent_budget_tokens = 16384      # budget max des messages récents (plafonné par max_context_tokens)
 

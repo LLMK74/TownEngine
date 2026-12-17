@@ -15,7 +15,8 @@ DEFAULTS = {
         "dry_base": 1.75,
         "dry_multiplier": 0.8,
         "dry_range": 2048,
-        "thinking": False,
+        "thinking_world": True,
+        "thinking_scene": False,
         "thinking_max_tokens": 3072,
     },
     "world": {"start_time": "2087-03-15T08:00", "minutes_per_message": 2},
@@ -24,7 +25,7 @@ DEFAULTS = {
         "recent_budget_tokens": 40960,
         "max_context_tokens": 24576,
         "chars_per_token": 4,
-        "max_reply_chars": 300,
+        "max_reply_chars": 600,
     },
     "kev": {"provider": "kev", "url": "http://127.0.0.1:8008", "model": "kev-latest", "guide": True},
     "variation": {"enabled": True},
@@ -51,10 +52,11 @@ class Config:
     llm_dry_base: float = 1.75
     llm_dry_multiplier: float = 0.8
     llm_dry_range: int = 2048
-    llm_thinking: bool = False
+    llm_thinking_world: bool = True
+    llm_thinking_scene: bool = False
     llm_thinking_max_tokens: int = 3072
     max_context_tokens: int = 24576
-    max_reply_chars: int = 300
+    max_reply_chars: int = 600
     kev_url: str = "http://127.0.0.1:8008"
     kev_model: str = "kev-latest"
     kev_provider: str = "kev"
@@ -102,7 +104,8 @@ def load_config(path: Path | None = None) -> Config:
         llm_dry_base=float(data["llm"]["dry_base"]),
         llm_dry_multiplier=float(data["llm"]["dry_multiplier"]),
         llm_dry_range=int(data["llm"]["dry_range"]),
-        llm_thinking=bool(data["llm"]["thinking"]),
+        llm_thinking_world=bool(data["llm"]["thinking_world"]),
+        llm_thinking_scene=bool(data["llm"]["thinking_scene"]),
         llm_thinking_max_tokens=int(data["llm"]["thinking_max_tokens"]),
         world_start_time=data["world"]["start_time"],
         minutes_per_message=int(data["world"]["minutes_per_message"]),

@@ -35,7 +35,7 @@ class ScriptedLLM:
     def __init__(self, reply):
         self.reply = reply
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield self.reply
 
 
@@ -146,7 +146,7 @@ def test_memories_injected_in_chat_prompt(tmp_path):
     seen_prompts = []
 
     class CapturingLLM(ScriptedLLM):
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             if "archiviste" not in messages[0]["content"]:
                 seen_prompts.append(messages[0]["content"])
             yield "D'accord."

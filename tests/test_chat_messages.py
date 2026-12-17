@@ -10,7 +10,7 @@ class FakeLLM:
     def __init__(self):
         self.calls = []
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         self.calls.append(messages)
         yield "Bonsoir"
         yield " !"

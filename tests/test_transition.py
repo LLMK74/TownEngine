@@ -7,7 +7,7 @@ from app.main import create_app
 
 
 class FakeLLM:
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield "{}"
 
 

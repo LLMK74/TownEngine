@@ -41,7 +41,7 @@ class ScriptedLLM:
     def __init__(self, reply):
         self.reply = reply
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield self.reply
 
 
@@ -166,7 +166,7 @@ def make_api_client(tmp_path, replies):
         def __init__(self, replies):
             self.replies = list(replies)
 
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             reply = self.replies.pop(0) if self.replies else "{}"
             yield reply
 

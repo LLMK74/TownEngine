@@ -128,7 +128,7 @@ def test_generate_endpoint_two_llm_calls(tmp_path):
         def __init__(self):
             self.calls = []
 
-        async def stream_chat(self, messages, max_tokens=1024):
+        async def stream_chat(self, messages, max_tokens=1024, **kwargs):
             self.calls.append(messages)
             if len(self.calls) == 1:
                 yield json.dumps({"notes": "Tom travaille à la Tour Meridian et boit au Zinc."})
@@ -195,7 +195,7 @@ def test_generate_endpoint_two_llm_calls(tmp_path):
 
 
 class BadLLM:
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         yield "réponse sans json"
 
 
@@ -249,7 +249,7 @@ class AdaptLLM:
     def __init__(self):
         self.calls = 0
 
-    async def stream_chat(self, messages, max_tokens=1024):
+    async def stream_chat(self, messages, max_tokens=1024, **kwargs):
         self.calls += 1
         if self.calls == 1:
             yield json.dumps({"notes": "Mira travaille désormais à la Tour Meridian"})
