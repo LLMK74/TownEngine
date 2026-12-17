@@ -3,6 +3,7 @@ import sqlite3
 from datetime import datetime
 
 from .dates_fr import format_elapsed, format_world_date
+from .facts import query as query_facts
 from .memory import _keywords, format_memories, relevant_memories
 from .schedule import resolve_at, schedule_summary
 
@@ -115,15 +116,16 @@ def build_system_prompt(
         f"Description : {character['description'] or 'non définie'}\n"
     )
     sections.append(INCARNATION_NOTE)
-    traits = conn.execute(
-        "SELECT trait, kind, start_time FROM character_traits WHERE character_id = ? AND end_time IS NULL "
-        "ORDER BY id DESC LIMIT 15",
-        (character["id"],),
-    ).fetchall()
+    traits = query_facts(
+        conn,
+        character_id=character["id"],
+        open_only=True,
+        limit=15,
+    )
     grouped: dict[str, list[str]] = {}
     for t in traits:
         elapsed = format_elapsed(t["start_time"], world_time)
-        entry = f"Depuis {elapsed} : {t['trait']}" if elapsed else t["trait"]
+        entry = f"Depuis {elapsed} : {t['text']}" if elapsed else t["text"]
         grouped.setdefault(t["kind"] or "state", []).append(entry)
     trait_sections = {
         "state": "## État actuel",

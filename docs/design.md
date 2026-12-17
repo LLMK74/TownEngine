@@ -27,6 +27,26 @@ laissés par une suppression sont tolérés : ils ne sont que de la provenance.
 3. Prompt — fenêtre récente verbatim + mémoires récupérées par pertinence (participants, lieu,
    fraîcheur, mots-clés ; pas d'embeddings au départ).
 
+### Modèle des faits unifié (décision livrée)
+
+Décision de design, en trois niveaux strictement séparés :
+
+1. **Ce qu'on enregistre** — un énoncé + ses sujets + un intervalle de validité (`facts`).
+   Trois formes d'intervalle : ouvert (fin inconnue), borné (fin connue), ponctuel
+   (début = fin = une occurrence). La nature (state / belief / goal / fact) est un attribut
+   de l'énoncé, pas un type de rangée. Un état ponctuel et un événement sont le même objet.
+2. **Comment ça arrive** — l'utilisateur (fiche), le librarian (extraction), le mutateur
+   (mutations), le designer (création) : tous écrivent via `app/facts.py`, qui possède la table.
+3. **Ce qui va dans le prompt** — lecture seule via `query` / `memory_facts` : ouverts
+   state/belief/goal → contexte (« Depuis X : … ») ; faits fermés ou instantanés → souvenirs
+   (la trace reste tant qu'elle est pertinente, sans mécanisme supplémentaire) ; journal
+   technique (mutation/skip) exclu des souvenirs.
+
+`character_traits` et `events` sont fusionnés dans `facts` (migration de données one-time via
+`PRAGMA user_version`, anciennes tables dormantes). `interactions` et `relations` gardent leur
+table (occurrences multi-sujets avec source transcript ; lien à deux) mais relèvent du même
+concept — fusion possible plus tard si besoin.
+
 ## Écoulement du temps
 
 L'avance automatique par message (`minutes_per_message`, M0) est une **heuristique de

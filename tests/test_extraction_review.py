@@ -86,8 +86,7 @@ def test_propose_writes_nothing(tmp_path):
     assert len(proposals["interactions"]) == 1
     assert len(proposals["mutations"]) == 1
     assert conn.execute("SELECT COUNT(*) AS n FROM interactions").fetchone()["n"] == 0
-    assert conn.execute("SELECT COUNT(*) AS n FROM events").fetchone()["n"] == 0
-    assert conn.execute("SELECT COUNT(*) AS n FROM character_traits").fetchone()["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM facts").fetchone()["n"] == 0
     assert conn.execute("SELECT COUNT(*) AS n FROM mutations").fetchone()["n"] == 0
     assert (
         conn.execute("SELECT last_extracted_id FROM sessions WHERE id = ?", (session,)).fetchone()[
@@ -113,9 +112,9 @@ def test_apply_proposals_inserts_and_advances_cursor(tmp_path):
         == 2
     )
     note = conn.execute(
-        "SELECT * FROM character_traits WHERE kind = 'goal'"
+        "SELECT * FROM facts WHERE kind = 'goal'"
     ).fetchone()
-    assert note["trait"] == "retrouver son médaillon"
+    assert note["text"] == "retrouver son médaillon"
 
 
 def test_apply_proposals_honors_edits(tmp_path):
@@ -125,8 +124,8 @@ def test_apply_proposals_honors_edits(tmp_path):
     proposals["events"] = proposals["events"][:1]
     proposals["interactions"] = []
     apply_proposals(conn, proposals)
-    event = conn.execute("SELECT * FROM events WHERE kind = 'fact'").fetchone()
-    assert event["summary"] == "Mira a retrouvé son médaillon"
+    event = conn.execute("SELECT * FROM facts WHERE kind = 'fact'").fetchone()
+    assert event["text"] == "Mira a retrouvé son médaillon"
     assert conn.execute("SELECT COUNT(*) AS n FROM interactions").fetchone()["n"] == 0
 
 
@@ -145,7 +144,7 @@ def test_apply_discarded_proposals_only_advances_cursor(tmp_path):
         ]
         == 2
     )
-    assert conn.execute("SELECT COUNT(*) AS n FROM events").fetchone()["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM facts").fetchone()["n"] == 0
 
 
 def make_api_client(tmp_path, replies):

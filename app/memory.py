@@ -3,6 +3,7 @@ import sqlite3
 from datetime import datetime
 
 from .dates_fr import MONTHS_FR
+from .facts import memory_facts
 
 STOPWORDS = {
     "elle", "elles", "encore", "était", "étée", "avoir", "avant", "avec", "bien", "cela",
@@ -55,20 +56,15 @@ def relevant_memories(
                 "summary": row["summary"],
             }
         )
-    for row in conn.execute(
-        "SELECT * FROM events WHERE superseded_by IS NULL AND kind = 'fact' "
-        "ORDER BY timestamp_world DESC LIMIT 200"
-    ):
-        if character_id not in _character_ids(row["character_ids"]):
-            continue
+    for row in memory_facts(conn, character_id, limit=200):
         candidates.append(
             {
-                "kind": "event",
+                "kind": row["kind"] or "fact",
                 "row": row,
-                "when": row["time_end"] or row["timestamp_world"],
+                "when": row["end_time"] or row["start_time"],
                 "importance": row["importance"] or 1,
                 "location_id": row["location_id"],
-                "summary": row["summary"],
+                "summary": row["text"],
             }
         )
 
@@ -89,11 +85,12 @@ def relevant_memories(
     results = []
     for score, _when, candidate in scored[:limit]:
         row = candidate["row"]
+        started = row["timestamp_world"] if "timestamp_world" in row.keys() else row["start_time"]
         results.append(
             {
                 "kind": candidate["kind"],
-                "when": row["timestamp_world"],
-                "when_display": _fmt_date(row["timestamp_world"]),
+                "when": started,
+                "when_display": _fmt_date(started),
                 "summary": candidate["summary"],
                 "importance": candidate["importance"],
                 "score": round(score, 2),
@@ -105,8 +102,9 @@ def relevant_memories(
 def format_memories(memories: list[dict]) -> str:
     if not memories:
         return ""
-    labels = {"interaction": "échange", "event": "fait"}
+    labels = {"interaction": "échange", "fact": "fait", "state": "état", "belief": "croyance", "goal": "but"}
     lines = ["Souvenirs pertinents (extraits de conversations passées) :"]
     for memory in memories:
-        lines.append(f"- [{memory['when_display']}] ({labels[memory['kind']]}) {memory['summary']}")
+        label = labels.get(memory["kind"], "fait")
+        lines.append(f"- [{memory['when_display']}] ({label}) {memory['summary']}")
     return "\n".join(lines)

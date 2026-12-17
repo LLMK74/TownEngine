@@ -80,7 +80,7 @@ def test_character_history_merges_events_interactions_moves(tmp_path):
     )
     conn = client.app.state.conn
     conn.execute(
-        "INSERT INTO events (timestamp_world, kind, character_ids, summary, importance) "
+        "INSERT INTO facts (start_time, kind, character_ids, text, importance) "
         "VALUES ('2087-03-16T10:00', 'fact', ?, 'Mira a perdu son porte-monnaie', 2)",
         (str(mira),),
     )
@@ -113,7 +113,7 @@ def test_system_prompt_groups_traits_by_kind(tmp_path):
         ("retrouver son frère", "goal"),
     ):
         conn.execute(
-            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
+            "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, ?, ?, ?)",
             (mira, trait, kind, "2087-03-16T08:00"),
         )
     conn.commit()
@@ -145,7 +145,7 @@ def test_mutator_trait_add_with_note_kind(tmp_path):
     )
     assert ok
     assert "croit désormais que" in summary
-    row = conn.execute("SELECT * FROM character_traits").fetchone()
+    row = conn.execute("SELECT * FROM facts").fetchone()
     assert row["kind"] == "belief"
     ok, summary = apply_mutation(
         conn,
@@ -158,7 +158,7 @@ def test_mutator_trait_add_with_note_kind(tmp_path):
         "local",
     )
     assert ok and "nouveau trait" in summary
-    kinds = [r["kind"] for r in conn.execute("SELECT kind FROM character_traits ORDER BY id")]
+    kinds = [r["kind"] for r in conn.execute("SELECT kind FROM facts WHERE kind IN ('state', 'belief', 'goal') ORDER BY id")]
     assert kinds == ["belief", "state"]
 
 
@@ -202,9 +202,9 @@ def test_librarian_extracts_notes(tmp_path):
     )
     result = asyncio.run(extract(conn, ScriptedLLM(reply), session, "local"))
     assert result["notes"] == 1
-    row = conn.execute("SELECT * FROM character_traits").fetchone()
+    row = conn.execute("SELECT * FROM facts").fetchone()
     assert row["character_id"] == mira
-    assert row["trait"] == "le Bar Le Zinc est hanté"
+    assert row["text"] == "le Bar Le Zinc est hanté"
     assert row["kind"] == "belief"
 
 
@@ -223,8 +223,8 @@ def test_apply_design_inserts_beliefs_and_goals(tmp_path):
     }
     created, error = apply_design(conn, proposal, "2087-03-16T08:00", "local")
     assert error is None
-    traits = conn.execute("SELECT trait, kind FROM character_traits ORDER BY id").fetchall()
-    assert [(t["trait"], t["kind"]) for t in traits] == [
+    traits = conn.execute("SELECT text, kind FROM facts WHERE kind IN ('belief', 'goal') ORDER BY id").fetchall()
+    assert [(t["text"], t["kind"]) for t in traits] == [
         ("son chef la surveille", "belief"),
         ("décrocher une promotion", "goal"),
     ]

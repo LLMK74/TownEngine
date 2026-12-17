@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
+from .facts import add_fact
 from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
 
@@ -236,12 +237,18 @@ def apply_proposals(conn: sqlite3.Connection, proposals: dict) -> dict:
             continue
         start = _parse_world_time(entry.get("start")) or fallback_start
         end = _parse_world_time(entry.get("end"))
-        conn.execute(
-            "INSERT INTO events (timestamp_world, time_end, kind, character_ids, location_id, summary, importance, "
-            "source_message_start, source_message_end, model, prompt_version) "
-            "VALUES (?, ?, 'fact', ?, NULL, ?, ?, ?, ?, ?, ?)",
-            (start, end, ",".join(str(i) for i in ids), summary,
-             _clamp_importance(entry.get("importance")), source_start, source_end, model, LIBRARIAN_VERSION),
+        add_fact(
+            conn,
+            summary,
+            start,
+            kind="fact",
+            character_ids=",".join(str(i) for i in ids),
+            end_time=end,
+            importance=_clamp_importance(entry.get("importance")),
+            source_message_start=source_start,
+            source_message_end=source_end,
+            model=model,
+            prompt_version=LIBRARIAN_VERSION,
         )
         created_events += 1
 
@@ -254,10 +261,7 @@ def apply_proposals(conn: sqlite3.Connection, proposals: dict) -> dict:
         if cid is None or not content:
             continue
         kind = str(entry.get("kind") or "state").strip() or "state"
-        conn.execute(
-            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
-            (cid, content, kind, fallback_start),
-        )
+        add_fact(conn, content, fallback_start, kind=kind, character_id=cid)
         created_notes += 1
 
     applied_mutations = 0

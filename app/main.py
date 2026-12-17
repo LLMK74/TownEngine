@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from .clock import Clock
 from .config import Config, load_config
 from .db import connect, init_world_state
+from .facts import add_fact, close_fact, edit_fact
+from .facts import query as query_facts
 from .designer import (
     apply_adaptation,
     apply_design,
@@ -414,7 +416,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         if get_character(conn, character_id) is None:
             raise HTTPException(404, "Personnage inconnu")
         rows = conn.execute(
-            "SELECT id, trait, kind, start_time FROM character_traits "
+            "SELECT id, text AS trait, kind, start_time FROM facts "
             "WHERE character_id = ? AND end_time IS NULL ORDER BY id",
             (character_id,),
         ).fetchall()
@@ -428,38 +430,27 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         if get_character(conn, character_id) is None:
             raise HTTPException(404, "Personnage inconnu")
         now = clock.now().isoformat(timespec="minutes")
-        cursor = conn.execute(
-            "INSERT INTO character_traits (character_id, trait, kind, start_time) VALUES (?, ?, ?, ?)",
-            (character_id, payload.trait.strip(), payload.kind.strip() or "state", now),
+        fact_id = add_fact(
+            conn,
+            payload.trait.strip(),
+            now,
+            kind=payload.kind.strip() or "state",
+            character_id=character_id,
         )
         conn.commit()
-        return {"id": cursor.lastrowid, "ok": True}
+        return {"id": fact_id, "ok": True}
 
     @app.put("/api/traits/{trait_id}")
     async def update_trait(trait_id: int, payload: TraitIn):
-        row = conn.execute(
-            "SELECT * FROM character_traits WHERE id = ?", (trait_id,)
-        ).fetchone()
-        if row is None or row["end_time"] is not None:
+        if not edit_fact(conn, trait_id, payload.trait.strip(), payload.kind.strip() or "state"):
             raise HTTPException(404, "Note inconnue")
-        conn.execute(
-            "UPDATE character_traits SET trait = ?, kind = ? WHERE id = ?",
-            (payload.trait.strip(), payload.kind.strip() or "state", trait_id),
-        )
         conn.commit()
         return {"ok": True}
 
     @app.delete("/api/traits/{trait_id}")
     async def delete_trait(trait_id: int):
-        row = conn.execute(
-            "SELECT * FROM character_traits WHERE id = ?", (trait_id,)
-        ).fetchone()
-        if row is None or row["end_time"] is not None:
+        if not close_fact(conn, trait_id, clock.now().isoformat(timespec="minutes")):
             raise HTTPException(404, "Note inconnue")
-        conn.execute(
-            "UPDATE character_traits SET end_time = ? WHERE id = ?",
-            (clock.now().isoformat(timespec="minutes"), trait_id),
-        )
         conn.commit()
         return {"ok": True}
 
@@ -469,8 +460,9 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(404, "Personnage inconnu")
         entries: list[dict] = []
         for row in conn.execute(
-            "SELECT id, timestamp_world, time_end, kind, character_ids, summary, importance FROM events "
-            "WHERE superseded_by IS NULL ORDER BY timestamp_world DESC LIMIT 200"
+            "SELECT id, start_time AS timestamp_world, end_time AS time_end, kind, character_ids, "
+            "text AS summary, importance FROM facts "
+            "WHERE superseded_by IS NULL ORDER BY start_time DESC LIMIT 200"
         ).fetchall():
             ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
             if character_id in ids:
@@ -514,14 +506,19 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             "SELECT 1 FROM sessions WHERE character_id = ?", (character_id,)
         ).fetchone():
             raise HTTPException(400, "Ce personnage participe à une session")
-        for table in ("interactions", "events"):
-            for row in conn.execute(f"SELECT character_ids FROM {table}").fetchall():
-                ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
-                if character_id in ids:
-                    raise HTTPException(400, "Ce personnage apparaît dans le journal du monde")
+        for row in conn.execute(
+            "SELECT character_id, character_ids FROM facts WHERE character_ids != '' OR character_id IS NOT NULL"
+        ).fetchall():
+            ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
+            if character_id in ids or row["character_id"] == character_id:
+                raise HTTPException(400, "Ce personnage apparaît dans le journal du monde")
+        for row in conn.execute("SELECT character_ids FROM interactions").fetchall():
+            ids = {int(x) for x in (row["character_ids"] or "").split(",") if x.strip().isdigit()}
+            if character_id in ids:
+                raise HTTPException(400, "Ce personnage apparaît dans le journal du monde")
         conn.execute("DELETE FROM schedule_overrides WHERE character_id = ?", (character_id,))
         conn.execute("DELETE FROM schedules WHERE character_id = ?", (character_id,))
-        conn.execute("DELETE FROM character_traits WHERE character_id = ?", (character_id,))
+        conn.execute("DELETE FROM facts WHERE character_id = ?", (character_id,))
         conn.execute("DELETE FROM location_history WHERE character_id = ?", (character_id,))
         conn.execute(
             "DELETE FROM relations WHERE character_a = ? OR character_b = ?",
@@ -850,7 +847,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             raise HTTPException(400, "Des sessions se déroulent ici")
         if conn.execute("SELECT 1 FROM location_history WHERE location_id = ?", (location_id,)).fetchone():
             raise HTTPException(400, "Ce lieu apparaît dans l'historique des déplacements")
-        if conn.execute("SELECT 1 FROM events WHERE location_id = ?", (location_id,)).fetchone():
+        if conn.execute("SELECT 1 FROM facts WHERE location_id = ?", (location_id,)).fetchone():
             raise HTTPException(400, "Ce lieu apparaît dans le journal du monde")
         if conn.execute("SELECT 1 FROM interactions WHERE location_id = ?", (location_id,)).fetchone():
             raise HTTPException(400, "Ce lieu apparaît dans les interactions enregistrées")
@@ -987,7 +984,9 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
     @app.get("/api/events")
     async def list_events(limit: int = 30):
         rows = conn.execute(
-            "SELECT * FROM events WHERE superseded_by IS NULL ORDER BY timestamp_world DESC, id DESC LIMIT ?",
+            "SELECT id, start_time AS timestamp_world, end_time AS time_end, kind, character_ids, "
+            "location_id, text AS summary, importance, superseded_by FROM facts "
+            "WHERE superseded_by IS NULL ORDER BY start_time DESC, id DESC LIMIT ?",
             (min(limit, 200),),
         ).fetchall()
         return [dict(row) for row in rows]
@@ -1093,9 +1092,13 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, ?, 'narrator', ?)",
                 (payload.session_id, iso_minutes(t1), label),
             )
-            conn.execute(
-                "INSERT INTO events (timestamp_world, time_end, kind, character_ids, summary) VALUES (?, ?, 'skip', ?, ?)",
-                (iso_minutes(t0), iso_minutes(t1), str(session["character_id"]), content),
+            add_fact(
+                conn,
+                content,
+                iso_minutes(t0),
+                kind="skip",
+                character_ids=str(session["character_id"]),
+                end_time=iso_minutes(t1),
             )
             conn.commit()
             yield sse(
@@ -1165,9 +1168,12 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 resume = fallback_summary(conn, moves)
             hours, minutes = divmod(payload.minutes, 60)
             label = f"Saut global de {hours} h {minutes:02d} ({iso_minutes(t0)} → {iso_minutes(t1)}) : {resume}"
-            conn.execute(
-                "INSERT INTO events (timestamp_world, time_end, kind, character_ids, summary) VALUES (?, ?, 'skip_global', '', ?)",
-                (iso_minutes(t0), iso_minutes(t1), resume),
+            add_fact(
+                conn,
+                resume,
+                iso_minutes(t0),
+                kind="skip_global",
+                end_time=iso_minutes(t1),
             )
             if payload.session_id is not None:
                 conn.execute(
@@ -1543,7 +1549,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             "characters",
             "schedules",
             "schedule_overrides",
-            "character_traits",
+            "facts",
             "relations",
         ):
             rows = conn.execute(f"SELECT * FROM {table}").fetchall()

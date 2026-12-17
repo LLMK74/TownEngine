@@ -17,6 +17,7 @@ Navigateur
 FastAPI (app/main.py, create_app(config, llm))
 ├── app/clock.py      horloge in-world (world_state)
 ├── app/db.py         schéma + migrations automatiques
+├── app/facts.py      modèle des faits (énoncés datés, tableau unifié facts)
 ├── app/prompt.py     construction des prompts de chat
 ├── app/memory.py     retrieval des souvenirs (pertinence)
 ├── app/schedule.py   résolution de position, avancée du temps
@@ -44,25 +45,35 @@ Toutes les dates/heures sont en temps in-world, format `YYYY-MM-DDTHH:MM` (minut
 | `sessions` | sessions de jeu (`location_id` = lieu de scène, immuable ; `last_extracted_id` pour l'extraction incrémentale) |
 | `session_characters` | participants d'une session (multi-persos, `position`) |
 | `messages` | transcript (`role` user/assistant/narrator, `character_id` pour les répliques NPC) — éditable pendant la scène en cours, fixe après l'extraction |
-| `events` | journal du monde (`kind` : fact / mutation / skip / skip_global, `importance`, provenance) |
+| `facts` | **modèle unifié des énoncés datés** (voir ci-dessous) : texte, sujets (`character_id` et/ou `character_ids`), `kind` (state / belief / goal / fact / mutation / skip…), intervalle de validité (`start_time`, `end_time` NULL = ouvert, début = fin = instantané), `importance`, `superseded_by`, provenance |
 | `interactions` | échanges entre paires de personnages, horodatés (produits par le librarian) |
-| `character_traits` | notes typées en intervalles de validité (`trait`, `kind` : state / belief / goal, défaut `state`) |
 | `relations` | relation entre deux personnages en intervalles (`status`, `note`) |
 | `mutations` | log des mutations appliquées ou rejetées (`applied`, raison, `source_message_start/end`, `model`, `mutator_version`) |
+| `events`, `character_traits` | tables legacy dormantes (remplacées par `facts`) — copiées une seule fois vers `facts` à la première ouverture (`PRAGMA user_version`), plus jamais écrites |
+
+**Modèle des faits** (`app/facts.py`) : tout ce que le monde sait est un énoncé + ses sujets + un
+intervalle de validité. Trois formes : ouvert (fin inconnue), borné (fin connue), ponctuel
+(début = fin, une occurrence). La nature (state / belief / goal / fact) est un attribut, pas un
+type de rangée. Séparation stricte : `facts.py` possède la table et les opérations
+(`add_fact`, `close_fact`, `edit_fact`, `query`, `memory_facts`) ; les écrivains (librarian,
+mutateur, designer, endpoints) passent par lui ; le prompt et les souvenirs lisent via
+`query` / `memory_facts` (ouverts de type state/belief/goal → contexte ; faits fermés ou
+instantanés → souvenirs ; journal technique kind mutation/skip exclu des souvenirs).
 
 Migrations : colonnes ajoutées après coup via `MIGRATION_COLUMNS` + `_migrate()` dans `connect()`
 ; nouvelles tables via `CREATE TABLE IF NOT EXISTS` dans le schéma (idempotent sur les bases
-existantes). Toute nouvelle colonne doit passer par `MIGRATION_COLUMNS`.
+existantes). Toute nouvelle colonne doit passer par `MIGRATION_COLUMNS`. La fusion traits + events
+→ `facts` est une migration de données one-time gardée par `PRAGMA user_version`.
 
 ## Modules LLM
 
 | Module | Version | Appels LLM | Rôle |
 |---|---|---|---|
-| `librarian.py` | `LIBRARIAN_VERSION` = 2 | 1 (dans le stream des skips, avec events `status`) | extrait du transcript : interactions, événements, notes typées (bloc `notes` : belief / goal / state → `character_traits`), mutations candidates ; contexte = lieux, schedules avec ids `[id]`, faits récents, **jours à venir** ; split `propose` (LLM + parse, aucune écriture) / `apply_proposals` (insertions + mutations + avancement de `last_extracted_id`, accepte les listes éditées ou vides) ; l'ancien `extract` = propose + apply (auto-apply conservé) |
+| `librarian.py` | `LIBRARIAN_VERSION` = 2 | 1 (dans le stream des skips, avec events `status`) | extrait du transcript : interactions, faits (`facts`, kind `fact`), notes typées (bloc `notes` : belief / goal / state → `facts`), mutations candidates ; contexte = lieux, schedules avec ids `[id]`, faits récents, **jours à venir** ; split `propose` (LLM + parse, aucune écriture) / `apply_proposals` (insertions + mutations + avancement de `last_extracted_id`, accepte les listes éditées ou vides) ; l'ancien `extract` = propose + apply (auto-apply conservé) |
 | `mutator.py` | `MUTATOR_VERSION` = 2 | 1 (`/api/mutate`) | applique 7 types de mutations validés (voir design.md) ; `schedule_override` accepte des heures ; `trait_add` porte un `note_kind` (sans durée dans le texte : elle est déduite de l'heure du monde) ; notes avec vocabulaire de durée normalisé (une minute, quelques minutes, … quelques années) ; contexte narratif (faits récents, positions) + doctrine TEMPORAIRE (override) vs DÉFINITIF (remove) ; rejets tracés (`record_rejected`) |
 | `designer.py` | `DESIGNER_VERSION` = 1 | 2 (recherche puis création) | complète un personnage depuis des gros traits : description, personnalité, intro au journal, domicile (créé si besoin), schedules, relations, notes belief/goal ; réutilise `apply_mutation`. `POST /api/characters/{id}/adapt` réutilise le même moteur pour adapter un personnage existant |
 | `skip.py` | — | 1 par skip | résumés local/global + détection de co-présences (seuil 15 min) |
-| `prompt.py` | — | — | prompt système par personnage : « Personnage à incarner » puis « Comment incarner » (contexte jusqu'au marqueur « # Fin du contexte de la scène », la discussion peut en dévier), traits groupés par kind annotés « Depuis {durée} : … », relations annotées « {statut}, depuis {durée} », lieu annoté « (depuis {durée}) », emploi du temps (temps in-world), situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final), marqueur de fin de contexte, puis instructions de réplique (variation, guide Kev) ; durées calculées par `dates_fr.format_elapsed` (une minute → quelques années) ; budget de contexte (`max_context_tokens`, `recent_budget_tokens`) |
+| `prompt.py` | — | — | prompt système par personnage : « Personnage à incarner » puis « Comment incarner » (contexte jusqu'au marqueur « # Fin du contexte de la scène », la discussion peut en dévier), traits groupés par kind annotés « Depuis {durée} : … » (lus dans `facts` ouverts), relations annotées « {statut}, depuis {durée} », lieu annoté « (depuis {durée}) », emploi du temps (temps in-world), situation, lieu de scène, interlocuteur, multi-persos (« Tu incarnes UNIQUEMENT X » + rappel final), marqueur de fin de contexte, puis instructions de réplique (variation, guide Kev) ; durées calculées par `dates_fr.format_elapsed` (une minute → quelques années) ; budget de contexte (`max_context_tokens`, `recent_budget_tokens`) |
 | `kev.py` | — | 1 par message (user, narrateur, réplique assistant) | contrôleur narratif (débug) : orienté **prochaine réplique** — 3 questions simples en `noul` (valeurs continues 0–1) : `short` (réplique courte possible), `changed` (quelque chose a-t-il changé), `act` (place à l'action) ; guide dérivé en Python (seuils 0.6 / 0.4) et injecté dans le prompt principal quand actif (`[kev] guide`, défaut vrai) ; fournisseurs interchangeables via config `[kev] provider` (`kev` : payload avec `model` ; `jev` : sans `model`), `url` et `model` configurables ; résultat stocké dans `kev_results`, consultable via bouton 🧭 sur chaque bulle (popup) ou `python tools/kev_debug.py --state "…" [--provider jev]` ; l'échec n'interrompt jamais le chat |
 | `variation.py` | — | — | anti-répétition déterministe (sans LLM) : détection de forme figée (segments action/dialogue des 3 dernières répliques du personnage) ou d'ouvertures identiques ; contre-ordre aléatoire (« Pour cette réplique uniquement : commence par du dialogue… ») injecté dans le prompt ; section « Style de réponse » avec règle statique de variation ; désactivable via `[variation] enabled` |
 
