@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TownEngine</title>
-  <link rel="stylesheet" href="/style.css?v=46">
+  <link rel="stylesheet" href="/style.css?v=47">
 </head>
 <body>
   <main class="layout">
@@ -52,12 +52,12 @@
           <div class="session-row">
             <button id="mutate-btn" class="secondary">🔧 Mutation…</button>
             <button id="extract-btn" class="secondary" type="button">Extraire les faits</button>
-            <button id="debug-prompt-btn" class="secondary" type="button">🔍 Prompt</button>
             <button id="end-scene-btn" type="button">Terminer scène</button>
           </div>
         </div>
         <p id="session-status" class="muted"></p>
         <p class="muted" id="llm-url"></p>
+        <button id="debug-prompt-btn" class="secondary" type="button">🔍 Prompt</button>
       </div>
 
       <div id="view-locations" class="panel-view hidden">
@@ -270,7 +270,7 @@
     </div>
   </div>
   <div id="prompt-modal" class="modal hidden">
-    <div class="modal-box">
+    <div class="modal-box wide">
       <h3>Prompt injecté au LLM</h3>
       <div id="prompt-body" class="kev-body"></div>
       <div class="session-row">
@@ -299,6 +299,6 @@
       <p id="mutate-status" class="muted"></p>
     </div>
   </div>
-  <script src="/app.js?v=46"></script>
+  <script src="/app.js?v=47"></script>
 </body>
 </html>

@@ -1399,9 +1399,18 @@ function reviewInput(value, placeholder, onInput) {
   return input;
 }
 
-function reviewField(label, input) {
+function reviewArea(value, placeholder, onInput, rows = 2) {
+  const ta = document.createElement("textarea");
+  ta.rows = rows;
+  ta.value = value == null ? "" : value;
+  if (placeholder) ta.placeholder = placeholder;
+  if (onInput) ta.addEventListener("input", (e) => onInput(e.target.value));
+  return ta;
+}
+
+function reviewField(label, input, wide = false) {
   const wrap = document.createElement("label");
-  wrap.className = "review-field";
+  wrap.className = wide ? "review-field wide" : "review-field";
   const span = document.createElement("span");
   span.textContent = label;
   wrap.append(span, input);
@@ -1421,6 +1430,39 @@ function reviewRow(onDelete) {
   del.addEventListener("click", onDelete);
   card.append(fields, del);
   return { card, fields };
+}
+
+function statusSection(env) {
+  const groups = new Map();
+  const push = (label, kind, text, added) => {
+    if (!label) return;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push({ kind, text, added });
+  };
+  for (const item of env.current || []) push(item.character, item.kind, item.text, false);
+  for (const item of env.notes || []) push(item.character, item.kind || "state", item.content || "", true);
+  for (const item of env.mutations || []) {
+    if (item.kind === "relation_update") push((item.characters || []).join(" — "), "relation", item.status || "", true);
+  }
+  if (!groups.size) return null;
+  const rows = [];
+  for (const [character, items] of groups) {
+    const row = document.createElement("div");
+    row.className = "review-status";
+    const name = document.createElement("span");
+    name.className = "review-status-name";
+    name.textContent = character;
+    const lines = document.createElement("span");
+    for (const item of items) {
+      const line = document.createElement("span");
+      line.textContent = `${item.kind} : ${item.text}`;
+      if (item.added) line.className = "review-added";
+      lines.append(line);
+    }
+    row.append(name, lines);
+    rows.push(row);
+  }
+  return reviewSection("Statuts actuels", rows);
 }
 
 function reviewSection(title, rows) {
@@ -1445,6 +1487,8 @@ function openReviewModal(envelopes) {
       h.textContent = `Session #${env.session_id}`;
       box.append(h);
     }
+    const status = statusSection(env);
+    if (status) box.append(status);
 
     const interactionRows = env.interactions.map((item) => {
       const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
@@ -1454,7 +1498,7 @@ function openReviewModal(envelopes) {
         reviewField("Début", reviewInput(item.start, "AAAA-MM-JJTHH:MM", (v) => { item.start = v; })),
         reviewField("Fin", reviewInput(item.end, null, (v) => { item.end = v; })),
         reviewField("Importance", reviewInput(item.importance, "1-3", (v) => { item.importance = Number(v) || 1; })),
-        reviewField("Résumé", reviewInput(item.summary, "résumé", (v) => { item.summary = v; }))
+        reviewField("Résumé", reviewArea(item.summary, "résumé", (v) => { item.summary = v; }), true)
       );
       return card;
     });
@@ -1467,7 +1511,7 @@ function openReviewModal(envelopes) {
         reviewField("Début", reviewInput(item.start, null, (v) => { item.start = v; })),
         reviewField("Fin", reviewInput(item.end, null, (v) => { item.end = v; })),
         reviewField("Importance", reviewInput(item.importance, "1-3", (v) => { item.importance = Number(v) || 1; })),
-        reviewField("Fait", reviewInput(item.summary, "résumé", (v) => { item.summary = v; }))
+        reviewField("Fait", reviewArea(item.summary, "résumé", (v) => { item.summary = v; }), true)
       );
       return card;
     });
@@ -1487,7 +1531,7 @@ function openReviewModal(envelopes) {
       fields.append(
         reviewField("Pers.", reviewInput(item.character, "Nom", (v) => { item.character = v; })),
         reviewField("Type", kind),
-        reviewField("Contenu", reviewInput(item.content, "texte", (v) => { item.content = v; }))
+        reviewField("Contenu", reviewArea(item.content, "texte", (v) => { item.content = v; }), true)
       );
       return card;
     });
@@ -1501,13 +1545,13 @@ function openReviewModal(envelopes) {
         fields.append(
           reviewField("Entre", reviewInput(item.a, "NomA", (v) => { item.a = v.trim(); })),
           reviewField("Et", reviewInput(item.b, "NomB", (v) => { item.b = v.trim(); })),
-          reviewField("Note", reviewInput(item.note || "", "optionnel", (v) => { item.note = v; }))
+          reviewField("Note", reviewArea(item.note || "", "optionnel", (v) => { item.note = v; }), true)
         );
       } else {
         fields.append(
           reviewField("Pers.", reviewInput(item.character, "Nom", (v) => { item.character = v; })),
-          reviewField("Libellé", reviewInput(item.text, "libellé exact", (v) => { item.text = v; })),
-          reviewField("Trace", reviewInput(item.trace || "", "ce qui reste vrai", (v) => { item.trace = v; }))
+          reviewField("Libellé", reviewArea(item.text, "libellé exact", (v) => { item.text = v; }), true),
+          reviewField("Trace", reviewArea(item.trace || "", "ce qui reste vrai", (v) => { item.trace = v; }), true)
         );
       }
       return card;
@@ -1615,7 +1659,7 @@ $("review-add-note").addEventListener("click", () => {
       kind.addEventListener("change", () => { item.kind = kind.value; });
       return kind;
     })()),
-    reviewField("Contenu", reviewInput(item.content, "texte", (v) => { item.content = v; }))
+    reviewField("Contenu", reviewArea(item.content, "texte", (v) => { item.content = v; }), true)
   );
   env._noteBox.append(card);
 });

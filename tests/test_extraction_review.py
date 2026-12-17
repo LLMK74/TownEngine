@@ -260,6 +260,30 @@ def test_propose_includes_closes_and_context_lists_current_state(tmp_path):
     # (vérifié indirectement : propose ne plante pas et retourne des listes vides)
 
 
+def test_propose_returns_current_state(tmp_path):
+    conn, mira, jane, _bar, session = make_world(tmp_path)
+    conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time) VALUES (?, 'étudiante à l''université Volta', 'state', '2087-03-01T08:00')",
+        (mira,),
+    )
+    conn.execute(
+        "INSERT INTO facts (character_id, text, kind, start_time, end_time) VALUES (?, 'fatiguée', 'state', '2087-03-01T08:00', '2087-03-10T08:00')",
+        (mira,),
+    )
+    conn.execute(
+        "INSERT INTO relations (character_a, character_b, status, start_time) VALUES (?, ?, 'camarade', '2087-03-01T08:00')",
+        (mira, jane),
+    )
+    conn.commit()
+    proposals = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
+    current = proposals["current"]
+    assert {"character": "Mira", "kind": "state", "text": "étudiante à l'université Volta"} in current
+    assert {"character": "Mira — Jane", "kind": "relation", "text": "camarade"} in current
+    assert not any(item["text"] == "fatiguée" for item in current)
+    again = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
+    assert len(again["current"]) == 2
+
+
 def test_apply_closes_fact_with_trace(tmp_path):
     conn, mira, _jane, _bar, session = make_world(tmp_path)
     fact_id = conn.execute(

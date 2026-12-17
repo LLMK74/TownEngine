@@ -724,7 +724,41 @@ textarea, input, select, button {
 .review-field textarea {
   width: 100%;
   min-width: 420px;
-  white-space: pre;
+  white-space: pre-wrap;
+}
+
+.review-field.wide {
+  flex-basis: 100%;
+}
+
+.review-status {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+
+.review-status-name {
+  font-weight: 600;
+  min-width: 120px;
+}
+
+.review-status > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-added {
+  color: #2e7d32;
+  font-weight: 600;
+}
+
+.modal-box.wide {
+  width: min(900px, 94vw);
+}
+
+#prompt-body pre {
+  max-height: 55vh;
 }
 
 .review-body pre {
