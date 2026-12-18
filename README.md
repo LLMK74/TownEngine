@@ -104,3 +104,15 @@ port = 8420
 ```bash
 pytest
 ```
+
+## Hook de push
+
+Un hook `pre-push` refuse de pousser une branche dont la PR est déjà mergée ou fermée
+(les commits atterriraient hors de main) : repartir de main avec une nouvelle branche.
+Il est actif après :
+
+```bash
+git config core.hooksPath githooks
+```
+
+Contournement exceptionnel : `git push --no-verify`.
