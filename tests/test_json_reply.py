@@ -57,3 +57,51 @@ def test_strip_thoughts_removes_unclosed_trailing_thought():
 def test_candidates_handles_braces_in_strings():
     text = 'texte {"summary": "accolades } dans le texte", "n": 1} fin'
     assert json_candidates(text) == ['{"summary": "accolades } dans le texte", "n": 1}']
+
+
+RAW_REPLY_STRAY_WORD = '''    Finalizing JSON.<channel|>```json
+{
+  "interactions": [
+    {
+      "characters": ["Jay", "Jane"],
+      "start": "2087-04-20T21:06",
+      "end": "2087-14-04T21:11",
+      "location": "Bar Le Zinc",
+      "summary": "Jay révèle à Jane qu'il lui a réellement transféré mille crédits.",
+      "importance": 2
+    }
+  ],
+  "events": [],
+  "notes": [
+    {
+      "character": "Jane",
+      "kind": "belief",
+      "content": "croit que Richard Ashworth fréquente régulièrement les travailleuses du sexe"
+    }
+  ],
+ de "closes": [],
+ "mutations": []
+}
+```'''
+
+
+def test_resync_fixes_stray_words_between_tokens():
+    data = parse_json_reply(RAW_REPLY_STRAY_WORD)
+    assert data["interactions"][0]["characters"] == ["Jay", "Jane"]
+    assert data["interactions"][0]["summary"].startswith("Jay révèle")
+    assert len(data["notes"]) == 1
+    assert data["closes"] == []
+    assert data["mutations"] == []
+
+
+def test_resync_quotes_bare_word_value():
+    assert parse_json_reply('{"b": {"c": way, "d": null}}')["b"]["c"] == "way"
+
+
+def test_resync_decodes_byte_escapes():
+    assert parse_json_reply('{"s": "r\\C3\\A9ve"}')["s"] == "réve"
+
+
+def test_resync_keeps_literals():
+    data = parse_json_reply('{"a": true, "b": [1, 2], "c": "x"}')
+    assert data == {"a": True, "b": [1, 2], "c": "x"}

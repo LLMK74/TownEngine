@@ -80,8 +80,7 @@ def test_system_prompt_reply_style_and_limit(tmp_path):
         max_reply_chars=250,
     )
     assert "au plus 250 caractères" in prompt
-    assert "Mêle dialogue et action" in prompt
-    assert "*italiques*" in prompt
+    assert "Mêle dialogue, émotions et action" in prompt
 
 
 def test_build_llm_messages_respects_budget(tmp_path):
