@@ -7,7 +7,7 @@ from .dates_fr import format_elapsed
 from .memory import _keywords, format_memories, relevant_memories
 
 SYSTEM_HEADER = (
-    "Tu es le moteur de roleplay. Tu incarnes le personnage indiqué : ne parle "
+    "Tu fais une simulation. Tu incarnes le personnage indiqué : ne parle "
     "ni n'agis à la place des autres personnages, et ne décris que les paroles, "
     "les gestes et les pensées de ton propre personnage. Réponds en français, "
     "dans le ton du personnage.\n"
@@ -74,15 +74,10 @@ def build_system_prompt(
     sections = [SYSTEM_HEADER]
     sections.append(
         "## Style de réponse\n"
-        f"Réponds en au plus {max_reply_chars} caractères. Mêle dialogue et action : "
-        "les paroles portent l'essentiel de la réponse, mais le personnage agit aussi — "
-        "un geste, un déplacement, une entreprise (en *italiques*, une ligne maximum) "
-        "peuvent faire avancer la scène. Une action décrite est accomplie dans la foulée : "
-        "n'annonce jamais ce que le personnage va faire ensuite.\n"
-        "Varie la structure de tes répliques d'un message à l'autre : commence tantôt par "
-        "du dialogue, tantôt par une action brève, tantôt par une phrase courte. Un geste "
-        "déjà montré récemment (regarder autour de soi, se rapprocher) n'a pas besoin "
-        "d'être redémontré.\n"
+        f"Réponds en au plus {max_reply_chars} caractères. Mêle dialogue, émotions et action "
+        "pour faire avancer la scène. Evite la répétition d'information. Soit bref si il n'y a rien a dire"
+        "\n"
+        "Varie la structure de tes répliques d'un message à l'autre\n"
     )
     if world_rules.strip():
         sections.append(f"## Règles du monde\n{world_rules.strip()}\n")
