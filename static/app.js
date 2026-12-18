@@ -1551,6 +1551,16 @@ function openReviewModal(envelopes) {
     const status = statusSection(env);
     if (status) box.append(status);
 
+    const hasProposals = env.interactions.length || env.events.length || env.notes.length
+      || (env.closes || []).length || (env.mutations || []).length;
+    if (!status && !hasProposals) {
+      const notice = document.createElement("p");
+      notice.className = "review-empty";
+      notice.textContent = "Aucune proposition exploitable : la réponse du LLM était vide, illisible ou tronquée. « Ignorer » marquera les messages comme traités sans rien appliquer.";
+      box.append(notice);
+    }
+    env._box = box;
+
     const interactionRows = env.interactions.map((item) => {
       const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
       fields.append(
@@ -1598,7 +1608,7 @@ function openReviewModal(envelopes) {
     });
     env._noteRows = noteRows;
     env._noteBox = reviewSection("Notes", noteRows);
-    box.append(env._noteBox);
+    if (noteRows.length) box.append(env._noteBox);
 
     const closeRows = (env.closes || []).map((item) => {
       const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
@@ -1683,6 +1693,7 @@ $("review-add-note").addEventListener("click", () => {
   if (!env) return;
   const item = { character: "", kind: "state", content: "" };
   env.notes.push(item);
+  if (!env._noteBox.isConnected) env._box.append(env._noteBox);
   const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
   fields.append(
     reviewField("Pers.", reviewInput(item.character, "Nom", (v) => { item.character = v; })),

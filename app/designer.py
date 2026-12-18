@@ -1,8 +1,8 @@
 import json
-import re
 import sqlite3
 
 from .facts import add_fact
+from .json_reply import json_candidates, strip_thoughts
 from .mutator import apply_mutation, record_rejected, resolve_location_id
 
 DESIGNER_VERSION = 3
@@ -44,9 +44,6 @@ Règles :
 - N'invente pas d'autre personnage. N'utilise jamais un personnage existant comme domicile
   ou lieu. Réponds UNIQUEMENT avec le JSON."""
 
-DESIGN_JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
-
-
 def _repair_json(text: str) -> str:
     start = text.find("{")
     if start < 0:
@@ -78,14 +75,12 @@ def _repair_json(text: str) -> str:
 
 
 def _parse_json_candidates(text: str) -> dict | None:
-    match = DESIGN_JSON_RE.search(text)
-    candidates = []
-    if match:
-        candidates.append(match.group(0))
-    repaired = _repair_json(match.group(0) if match else text)
+    clean = strip_thoughts(text or "")
+    candidates = json_candidates(clean)
+    repaired = _repair_json(clean)
     if repaired:
         candidates.append(repaired)
-    for candidate in candidates:
+    for candidate in reversed(candidates):
         try:
             data = json.loads(candidate)
         except json.JSONDecodeError:

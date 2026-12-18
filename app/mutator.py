@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from .dates_fr import WEEKDAYS_FR
 from .facts import add_fact
+from .json_reply import parse_json_reply
 from .schedule import iso_minutes
 
 MUTATOR_VERSION = 3
@@ -83,14 +84,8 @@ def upcoming_days(world_time: str, count: int = 7) -> list[str]:
 
 
 def parse_mutation_list(text: str) -> list[dict]:
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if not match:
-        return []
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return []
-    mutations = data.get("mutations", []) if isinstance(data, dict) else []
+    data = parse_json_reply(text)
+    mutations = data.get("mutations", [])
     return [m for m in mutations if isinstance(m, dict)]
 
 
