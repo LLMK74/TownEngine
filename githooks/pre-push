@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuse de pousser une branche dont la PR est déjà mergée ou fermée :
+# repartir de main et ouvrir une nouvelle branche à la place.
+
+zero="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/*) branch="${remote_ref#refs/heads/}" ;;
+    *) continue ;;
+  esac
+  [ "$local_sha" = "$zero" ] && continue
+
+  state=$(gh pr list --head "$branch" --state all --limit 1 \
+            --json state --jq '.[0].state' 2>/dev/null) || state=""
+  if [ "$state" = "MERGED" ] || [ "$state" = "CLOSED" ]; then
+    echo "" >&2
+    echo "PUSH REFUSÉ : la PR de la branche '$branch' est $state." >&2
+    echo "Repart de main : git checkout main && git pull && git checkout -b vibe/<slug>" >&2
+    echo "(pour forcer quand même : git push --no-verify)" >&2
+    exit 1
+  fi
+done
+
+exit 0
