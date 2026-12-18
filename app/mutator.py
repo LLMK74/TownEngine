@@ -7,7 +7,7 @@ from .dates_fr import WEEKDAYS_FR
 from .facts import add_fact
 from .schedule import iso_minutes
 
-MUTATOR_VERSION = 2
+MUTATOR_VERSION = 3
 
 DAYS_RE = re.compile(r"^([1-7])(,[1-7])*$")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -56,12 +56,10 @@ Stratégie :
 - trait_add = l'état durable qui en découle ("enlevée", "blessée", "méfiante") ou, avec
   note_kind "belief"/"goal", une conviction ou un but désormais portés par le personnage.
 - relation_update = exige DEUX personnages différents.
-- N'écris JAMAIS la durée dans le texte d'un trait_add : elle est déduite automatiquement
-  de l'heure du monde. Écris "fatiguée" et non "fatiguée depuis trois jours".
-- Dans les notes ("note" de relation_update ou location_move), exprime les durées avec ce
-  vocabulaire exact : une minute, quelques minutes, une heure, quelques heures, un jour,
-  quelques jours, une semaine, quelques semaines, un mois, quelques mois, une année,
-  quelques années (ex. "Rapport tendu depuis quelques jours").
+- N'écris JAMAIS de durée dans les textes enregistrés (trait, note, description) : elle est
+  déduite automatiquement de l'horodatage au moment de construire le contexte. Écris
+  "fatiguée" et non "fatiguée depuis trois jours", "rapport tendu" et non
+  "rapport tendu depuis quelques jours".
 - Un événement planifié annoncé (anniversaire, fête, rendez-vous, invitation) = un
   schedule_override pour l'organisateur ET chaque invité, sur la date de l'événement,
   avec l'activité et le lieu indiqués. Résous les jours relatifs (« samedi ») avec la

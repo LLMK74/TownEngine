@@ -66,7 +66,7 @@ def world_state(
         )
     relations: list[dict] = []
     rows = conn.execute(
-        "SELECT c.name, r.status, r.start_time FROM relations r "
+        "SELECT c.name, r.status, r.start_time, r.note FROM relations r "
         "JOIN characters c ON c.id = CASE WHEN r.character_a = ? THEN r.character_b ELSE r.character_a END "
         "WHERE (r.character_a = ? OR r.character_b = ?) AND r.end_time IS NULL",
         (character["id"], character["id"], character["id"]),
@@ -77,6 +77,7 @@ def world_state(
                 "name": row["name"],
                 "status": row["status"],
                 "since": format_elapsed(row["start_time"], world_time) or None,
+                "note": row["note"] or None,
             }
         )
     return {
@@ -120,7 +121,8 @@ def render_relations(state: dict) -> list[str]:
     lines = []
     for relation in state["relations"]:
         suffix = f", depuis {relation['since']}" if relation["since"] else ""
-        lines.append(f"- {relation['name']} : {relation['status']}{suffix}")
+        note = f" — {relation['note']}" if relation.get("note") else ""
+        lines.append(f"- {relation['name']} : {relation['status']}{suffix}{note}")
     return ["## Relations\n" + "\n".join(lines) + "\n"]
 
 

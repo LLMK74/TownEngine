@@ -45,7 +45,9 @@ def test_world_state_snapshot_lists_open_notes_and_relations(tmp_path):
     assert state["location"]["description"] == "Ambiance feutrée."
     assert [(n["kind"], n["text"]) for n in state["notes"]] == [("state", "fatiguée")]
     assert state["notes"][0]["since"] == "quelques jours"
-    assert state["relations"] == [{"name": "Jane", "status": "camarade", "since": "quelques semaines"}]
+    assert state["relations"] == [
+        {"name": "Jane", "status": "camarade", "since": "quelques semaines", "note": None}
+    ]
     assert json.dumps(state)
 
 
@@ -59,6 +61,18 @@ def test_render_produces_markdown_sections(tmp_path):
     assert "Lieu : Novamaire > Bar Le Zinc" in text
     assert "Ambiance feutrée." in text
     assert "malade" not in text
+
+
+def test_render_shows_relation_note(tmp_path):
+    conn, mira, jane, _bar = make_world(tmp_path)
+    conn.execute(
+        "UPDATE relations SET note = 'rapport tendu depuis l''incident du bar' WHERE character_a = ?",
+        (mira,),
+    )
+    conn.commit()
+    character = conn.execute("SELECT * FROM characters WHERE id = ?", (mira,)).fetchone()
+    text = build(conn, character, datetime.fromisoformat("2087-03-15T20:30"))
+    assert "- Jane : camarade, depuis quelques semaines — rapport tendu depuis l'incident du bar" in text
 
 
 def test_render_groups_notes_by_kind(tmp_path):
