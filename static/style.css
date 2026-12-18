@@ -780,3 +780,35 @@ textarea, input, select, button {
   color: #8a8a8a;
   font-style: italic;
 }
+
+.review-raw {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+#error-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #c62828;
+  color: #fff;
+  font-size: 13px;
+}
+#error-banner.hidden {
+  display: none;
+}
+#error-banner-close {
+  background: transparent;
+  border: none;
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}

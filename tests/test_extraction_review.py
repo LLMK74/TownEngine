@@ -83,6 +83,7 @@ def test_propose_writes_nothing(tmp_path):
     proposals = run(propose(conn, ScriptedLLM(LIBRARIAN_JSON), session, "test-model"))
     assert proposals["processed"] == 2
     assert proposals["last_message_id"] == 2
+    assert proposals["raw_reply"] == LIBRARIAN_JSON
     assert len(proposals["interactions"]) == 1
     assert len(proposals["mutations"]) == 1
     assert conn.execute("SELECT COUNT(*) AS n FROM interactions").fetchone()["n"] == 0
@@ -394,6 +395,7 @@ def test_propose_returns_empty_lists_on_truncated_output(tmp_path):
     )
     proposals = run(propose(conn, ScriptedLLM(truncated), session, "test-model"))
     assert proposals["processed"] == 2
+    assert proposals["raw_reply"] == truncated
     assert proposals["interactions"] == []
     assert proposals["events"] == []
     assert proposals["notes"] == []

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from pydantic import BaseModel, Field
 from datetime import datetime, timedelta
 
 from .clock import Clock
+
+logger = logging.getLogger("townengine")
 from .config import Config, load_config
 from .db import connect, init_world_state
 from .facts import add_fact, close_fact, edit_fact
@@ -196,6 +199,11 @@ class WorldRulesIn(BaseModel):
 
 
 def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
     app = FastAPI(title="TownEngine")
     worlds_dir = config.base_dir / "data" / "worlds"
     worlds_file = config.base_dir / "data" / "worlds.json"
@@ -1010,7 +1018,11 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         try:
             proposals = await librarian_propose(conn, app.state.llm, session_id, config.llm_model)
         except LLMError as exc:
+            logger.warning("Extraction : %s", exc)
             raise HTTPException(502, f"LLM injoignable : {exc}")
+        except Exception as exc:
+            logger.exception("Extraction : erreur inattendue (session %s)", session_id)
+            raise HTTPException(502, f"Extraction impossible : {exc}")
         return proposals
 
     @app.post("/api/sessions/{session_id}/extract/apply")
@@ -1072,8 +1084,9 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 proposals = await librarian_propose(
                     conn, app.state.llm, payload.session_id, config.llm_model
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.exception("Extraction (saut local) échouée")
+                yield sse({"type": "status", "text": f"⚠️ Extraction impossible : {exc}"})
             yield sse({"type": "status", "text": "Simulation des déplacements…"})
             moves = advance_world(conn, t0, t1)
             clock.set(t1)
@@ -1083,6 +1096,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     collected.append(delta)
                     yield sse({"type": "delta", "text": delta})
             except Exception as exc:
+                logger.warning("LLM indisponible pendant le saut : %s", exc)
                 note = f"{exc}" if isinstance(exc, LLMError) else "erreur inattendue du LLM"
                 collected = [f"(simulation déterministe, LLM indisponible : {note}) "]
             content = "".join(collected).strip() or fallback_summary(conn, moves)
@@ -1127,6 +1141,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             yield sse({"type": "start", "world_time": iso_minutes(t0)})
             yield sse({"type": "status", "text": "Extraction des faits de toutes les sessions…"})
             all_proposals: list[dict] = []
+            extraction_failures = 0
             for session in conn.execute("SELECT id FROM sessions").fetchall():
                 try:
                     proposals = await librarian_propose(
@@ -1135,7 +1150,15 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                     if proposals["processed"]:
                         all_proposals.append(proposals)
                 except Exception:
-                    pass
+                    extraction_failures += 1
+                    logger.exception("Extraction (saut global) échouée pour la session %s", session["id"])
+            if extraction_failures:
+                yield sse(
+                    {
+                        "type": "status",
+                        "text": f"⚠️ Extraction impossible pour {extraction_failures} session(s) : voir les logs",
+                    }
+                )
             yield sse({"type": "status", "text": "Simulation des déplacements du monde…"})
             moves = advance_world(conn, t0, t1)
             clock.set(t1)
@@ -1148,8 +1171,8 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                         build_triage_messages(conn, meetings, t0, t1)
                     ):
                         triage_out.append(delta)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Tri des co-présences indisponible : %s", exc)
                 meetings = parse_triage_reply("".join(triage_out), meetings)
             global_messages = build_global_messages(conn, moves, meetings, t0, t1)
             yield sse({"type": "status", "text": "Simulation du monde en cours…"})
@@ -1157,6 +1180,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
                 async for delta in app.state.llm.stream_chat(global_messages, max_tokens=3072):
                     collected.append(delta)
             except Exception as exc:
+                logger.warning("LLM indisponible pendant le saut : %s", exc)
                 note = f"{exc}" if isinstance(exc, LLMError) else "erreur inattendue du LLM"
                 collected = [f"(simulation déterministe, LLM indisponible : {note}) "]
             resume, entries = parse_global_reply("".join(collected))
@@ -1321,7 +1345,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
             try:
                 await run_kev_analysis(cursor.lastrowid, session_id)
             except Exception:
-                pass
+                logger.exception("Analyse Kev échouée (message %s)", cursor.lastrowid)
 
     @app.get("/api/messages/{message_id}/kev")
     def get_kev_result(message_id: int):
@@ -1372,7 +1396,7 @@ def create_app(config: Config, llm: LLMClient | None = None) -> FastAPI:
         try:
             await run_kev_analysis(cursor.lastrowid, payload.session_id)
         except Exception:
-            pass
+            logger.exception("Analyse Kev échouée (message %s)", cursor.lastrowid)
 
         async def event_stream():
             saved: list[dict] = []

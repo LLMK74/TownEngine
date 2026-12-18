@@ -1,4 +1,14 @@
 const $ = (id) => document.getElementById(id);
+
+function showErrorBanner(text) {
+  $("error-banner-text").textContent = text;
+  $("error-banner").classList.remove("hidden");
+}
+
+window.addEventListener("error", (e) => showErrorBanner(`Erreur JS : ${e.message}`));
+window.addEventListener("unhandledrejection", (e) => showErrorBanner(`Erreur : ${e.reason}`));
+$("error-banner-close").addEventListener("click", () => $("error-banner").classList.add("hidden"));
+
 const messagesEl = $("messages");
 let sessionId = null;
 let sceneClockStart = null;
@@ -1558,6 +1568,16 @@ function openReviewModal(envelopes) {
       notice.className = "review-empty";
       notice.textContent = "Aucune proposition exploitable : la réponse du LLM était vide, illisible ou tronquée. « Ignorer » marquera les messages comme traités sans rien appliquer.";
       box.append(notice);
+      if (env.raw_reply) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Réponse brute reçue du LLM (debug)";
+        const pre = document.createElement("pre");
+        pre.className = "review-raw";
+        pre.textContent = env.raw_reply;
+        details.append(summary, pre);
+        box.append(details);
+      }
     }
     env._box = box;
 

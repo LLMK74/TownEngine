@@ -175,8 +175,14 @@ Le parsing des réponses du LLM (`app/json_reply.py`) tolère le mode thinking :
 `<|channel>thought ... <channel|>` retirés, blocs ```json``` et objets équilibrés extraits
 comme candidats, dernier candidat valide retenu (l'auto-correction du modèle est la meilleure).
 Si rien n'est exploitable (réponse tronquée), la revue affiche un message explicite au lieu
-d'une popup vide ; l'archiviste dispose d'un budget de génération élargi (6144 tokens) et son
-prompt impose un raisonnement bref avec UN SEUL bloc JSON final.
+d'une popup vide, avec la réponse brute reçue du LLM repliable (debug) ; l'archiviste dispose
+d'un budget de génération élargi (6144 tokens) et son prompt impose un raisonnement bref avec
+UN SEUL bloc JSON final.
+
+Visibilité des erreurs : le logger `townengine` trace toute exception avalée (extractions des
+sauts, tri des co-présences, analyse Kev) et le frontend affiche toute erreur JS non gérée dans
+une bannière rouge fixe. Les extractions qui échouent le signalent aussi dans le statut de
+session ou les événements `status` des sauts.
 
 ### Intégration dans les jalons
 - M2 (librarian) pose l'extraction et la provenance.
