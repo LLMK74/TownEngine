@@ -754,6 +754,16 @@ textarea, input, select, button {
   font-weight: 600;
 }
 
+.review-modified {
+  color: #b26a00;
+  font-weight: 600;
+}
+
+.review-removed {
+  color: #c62828;
+  text-decoration: line-through;
+}
+
 .modal-box.wide {
   width: min(900px, 94vw);
 }

@@ -18,6 +18,11 @@ function formatTime(iso) {
   return `${FR_DAYS[date.getDay()]} ${date.getDate()} ${FR_MONTHS[date.getMonth()]} ${date.getFullYear()} · ${iso.slice(11, 16)}`;
 }
 
+function scrollChatToBottom() {
+  const panel = messagesEl.closest(".chat-panel");
+  if (panel) panel.scrollTop = panel.scrollHeight;
+}
+
 function addMessage(role, content, timestamp, charName, charId, msgId = null) {
   const div = document.createElement("div");
   div.className = `message ${role}`;
@@ -39,7 +44,7 @@ function addMessage(role, content, timestamp, charName, charId, msgId = null) {
   div.append(meta, body);
   if (msgId != null) div.append(buildMsgActions(div, body, msgId, role));
   messagesEl.appendChild(div);
-  div.scrollIntoView({ block: "end" });
+  div.scrollChatToBottom();
   return body;
 }
 
@@ -1378,15 +1383,6 @@ async function runExtraction() {
 
 $("extract-btn").addEventListener("click", runExtraction);
 
-const MUTATION_TEMPLATES = {
-  schedule_add: { kind: "schedule_add", character: "", days: "lun,mar", start_time: "09:00", end_time: "17:00", location: "" },
-  schedule_remove: { kind: "schedule_remove", schedule_id: 0 },
-  location_move: { kind: "location_move", character: "", location: "", note: "" },
-  location_create: { kind: "location_create", name: "", parent: "", description: "" },
-  trait_add: { kind: "trait_add", character: "", trait: "", note_kind: "state" },
-  relation_update: { kind: "relation_update", characters: ["", ""], status: "", note: "" },
-};
-
 let reviewEnvelopes = [];
 let reviewResolve = null;
 
@@ -1433,36 +1429,101 @@ function reviewRow(onDelete) {
 }
 
 function statusSection(env) {
-  const groups = new Map();
-  const push = (label, kind, text, added) => {
-    if (!label) return;
-    if (!groups.has(label)) groups.set(label, []);
-    groups.get(label).push({ kind, text, added });
+  const current = env.current || [];
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const relKey = (a, b) => [norm(a), norm(b)].sort().join("|");
+  const touched = new Set();
+  const labels = new Map();
+  const additions = new Map();
+  const addAddition = (label, kind, text) => {
+    if (!label || !text) return;
+    const key = norm(label);
+    touched.add(key);
+    labels.set(key, label);
+    if (!additions.has(key)) additions.set(key, []);
+    additions.get(key).push({ kind, text });
   };
-  for (const item of env.current || []) push(item.character, item.kind, item.text, false);
-  for (const item of env.notes || []) push(item.character, item.kind || "state", item.content || "", true);
-  for (const item of env.mutations || []) {
-    if (item.kind === "relation_update") push((item.characters || []).join(" — "), "relation", item.status || "", true);
+  const removedTexts = new Set();
+  const removedRels = new Set();
+  const updatedRels = new Map();
+  for (const item of env.notes || []) addAddition(item.character, item.kind || "state", (item.content || "").trim());
+  for (const item of env.closes || []) {
+    if ((item.text || "").trim()) {
+      const key = norm(item.character);
+      touched.add(key);
+      labels.set(key, item.character);
+      removedTexts.add(`${key}|${norm(item.text)}`);
+      if ((item.trace || "").trim()) addAddition(item.character, "state", item.trace.trim());
+    } else if (item.a && item.b) {
+      const key = relKey(item.a, item.b);
+      touched.add(norm(item.a));
+      touched.add(norm(item.b));
+      labels.set(norm(item.a), item.a);
+      labels.set(norm(item.b), item.b);
+      removedRels.add(key);
+    }
   }
-  if (!groups.size) return null;
+  for (const item of env.mutations || []) {
+    if (item.kind !== "relation_update") continue;
+    const [a, b] = item.characters || [];
+    if (!a || !b) continue;
+    const key = relKey(a, b);
+    touched.add(norm(a));
+    touched.add(norm(b));
+    labels.set(norm(a), a);
+    labels.set(norm(b), b);
+    updatedRels.set(key, item.status || "");
+  }
+  if (!touched.size) return null;
+  const groups = new Map();
+  for (const item of current) {
+    const key = norm(item.character);
+    if (!touched.has(key)) continue;
+    if (!groups.has(key)) groups.set(key, item.character);
+  }
+  for (const key of touched) {
+    if (!groups.has(key)) groups.set(key, labels.get(key) || key);
+  }
   const rows = [];
-  for (const [character, items] of groups) {
+  for (const [key, label] of groups) {
     const row = document.createElement("div");
     row.className = "review-status";
     const name = document.createElement("span");
     name.className = "review-status-name";
-    name.textContent = character;
+    name.textContent = label;
     const lines = document.createElement("span");
-    for (const item of items) {
+    for (const item of current.filter((c) => norm(c.character) === key)) {
       const line = document.createElement("span");
-      line.textContent = `${item.kind} : ${item.text}`;
-      if (item.added) line.className = "review-added";
+      const since = item.since ? ` (depuis ${item.since})` : "";
+      if (item.kind === "relation") {
+        const rkey = relKey(...item.character.split(" — "));
+        if (removedRels.has(rkey)) {
+          line.className = "review-removed";
+          line.textContent = `supprimé · relation : ${item.text}${since}`;
+        } else if (updatedRels.has(rkey)) {
+          line.className = "review-modified";
+          line.textContent = `modifié · relation : ${item.text}${since} → ${updatedRels.get(rkey)}`;
+        } else {
+          line.textContent = `relation : ${item.text}${since}`;
+        }
+      } else if (removedTexts.has(`${key}|${norm(item.text)}`)) {
+        line.className = "review-removed";
+        line.textContent = `supprimé · ${item.kind} : ${item.text}${since}`;
+      } else {
+        line.textContent = `${item.kind} : ${item.text}${since}`;
+      }
+      lines.append(line);
+    }
+    for (const add of additions.get(key) || []) {
+      const line = document.createElement("span");
+      line.className = "review-added";
+      line.textContent = `ajouté · ${add.kind} : ${add.text}`;
       lines.append(line);
     }
     row.append(name, lines);
     rows.push(row);
   }
-  return reviewSection("Statuts actuels", rows);
+  return reviewSection("Statuts modifiés", rows);
 }
 
 function reviewSection(title, rows) {
@@ -1558,18 +1619,6 @@ function openReviewModal(envelopes) {
     });
     if (closeRows.length) box.append(reviewSection("Fermetures", closeRows));
 
-    const mutationRows = env.mutations.map((item) => {
-      const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
-      const ta = document.createElement("textarea");
-      ta.rows = 4;
-      ta.value = JSON.stringify(item, null, 2);
-      env._mutationInputs.push({ item, ta });
-      fields.append(reviewField("JSON", ta));
-      return card;
-    });
-    env._mutationBox = reviewSection("Mutations", mutationRows);
-    box.append(env._mutationBox);
-
     body.append(box);
   }
   $("review-modal").classList.remove("hidden");
@@ -1602,17 +1651,6 @@ async function submitReview(discard) {
       env.closes = (env.closes || []).filter(
         (i) => !i._deleted && ((i.text || "").trim() || ((i.a || "").trim() && (i.b || "").trim()))
       );
-      const mutations = [];
-      for (const { item, ta } of env._mutationInputs || []) {
-        if (item._deleted) continue;
-        try {
-          const parsed = JSON.parse(ta.value);
-          if (parsed && typeof parsed === "object" && parsed.kind) mutations.push(parsed);
-        } catch {
-          $("session-status").textContent = "⚠️ Revue : JSON de mutation invalide, entrée abandonnée.";
-        }
-      }
-      env.mutations = mutations;
     }
     try {
       const res = await fetch(`/api/sessions/${env.session_id}/extract/apply`, {
@@ -1662,20 +1700,6 @@ $("review-add-note").addEventListener("click", () => {
     reviewField("Contenu", reviewArea(item.content, "texte", (v) => { item.content = v; }), true)
   );
   env._noteBox.append(card);
-});
-
-$("review-add-mutation").addEventListener("click", () => {
-  const env = reviewEnvelopes[0];
-  if (!env) return;
-  const item = JSON.parse(JSON.stringify(MUTATION_TEMPLATES[$("review-new-mutation-kind").value] || MUTATION_TEMPLATES.trait_add));
-  env.mutations.push(item);
-  const { card, fields } = reviewRow(() => { item._deleted = true; card.remove(); });
-  const ta = document.createElement("textarea");
-  ta.rows = 4;
-  ta.value = JSON.stringify(item, null, 2);
-  env._mutationInputs.push({ item, ta });
-  fields.append(reviewField("JSON", ta));
-  env._mutationBox.append(card);
 });
 
 $("debug-prompt-btn").addEventListener("click", async () => {
@@ -2040,7 +2064,7 @@ $("chat-form").addEventListener("submit", async (event) => {
         } else if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
           pendingBody.textContent += evt.text;
-          pendingBody.scrollIntoView({ block: "end" });
+          pendingBody.scrollChatToBottom();
         } else if (evt.type === "done") {
           dropPending();
           for (const m of evt.messages || []) {
@@ -2093,7 +2117,7 @@ $("replay-btn").addEventListener("click", async () => {
         } else if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
           pendingBody.textContent += evt.text;
-          pendingBody.scrollIntoView({ block: "end" });
+          pendingBody.scrollChatToBottom();
         } else if (evt.type === "done") {
           dropPending();
           for (const m of evt.messages || []) {
@@ -2143,11 +2167,11 @@ $("skip-form").addEventListener("submit", async (event) => {
         if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("narrator", "", null);
           pendingBody.textContent += evt.text;
-          pendingBody.scrollIntoView({ block: "end" });
+          pendingBody.scrollChatToBottom();
         } else if (evt.type === "status") {
           if (!pendingBody) pendingBody = addMessage("narrator", "", null);
           pendingBody.textContent = evt.text;
-          pendingBody.scrollIntoView({ block: "end" });
+          pendingBody.scrollChatToBottom();
         } else if (evt.type === "done") {
           if (pendingBody) pendingBody.parentElement.remove();
           addMessage("narrator", evt.message.content, evt.message.timestamp_world);

@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
+from .dates_fr import format_elapsed
 from .facts import add_fact, close_fact
 from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
@@ -194,21 +195,33 @@ def _entries(data: dict, key: str) -> list[dict]:
     return [entry for entry in data.get(key, []) if isinstance(entry, dict)]
 
 
-def _current_state(conn: sqlite3.Connection) -> list[dict]:
+def _current_state(conn: sqlite3.Connection, now: str) -> list[dict]:
     current: list[dict] = []
     for row in conn.execute(
-        "SELECT c.name AS cname, f.kind, f.text FROM facts f JOIN characters c ON c.id = f.character_id "
+        "SELECT c.name AS cname, f.kind, f.text, f.start_time FROM facts f JOIN characters c ON c.id = f.character_id "
         "WHERE f.end_time IS NULL AND f.superseded_by IS NULL AND f.kind IN ('state', 'belief', 'goal') "
         "ORDER BY c.name, f.id"
     ).fetchall():
-        current.append({"character": row["cname"], "kind": row["kind"], "text": row["text"]})
+        current.append(
+            {
+                "character": row["cname"],
+                "kind": row["kind"],
+                "text": row["text"],
+                "since": format_elapsed(row["start_time"], now) or None,
+            }
+        )
     for row in conn.execute(
-        "SELECT ca.name AS aname, cb.name AS bname, r.status FROM relations r "
+        "SELECT ca.name AS aname, cb.name AS bname, r.status, r.start_time FROM relations r "
         "JOIN characters ca ON ca.id = r.character_a JOIN characters cb ON cb.id = r.character_b "
         "WHERE r.end_time IS NULL ORDER BY r.id"
     ).fetchall():
         current.append(
-            {"character": f"{row['aname']} — {row['bname']}", "kind": "relation", "text": row["status"]}
+            {
+                "character": f"{row['aname']} — {row['bname']}",
+                "kind": "relation",
+                "text": row["status"],
+                "since": format_elapsed(row["start_time"], now) or None,
+            }
         )
     return current
 
@@ -236,7 +249,7 @@ async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         "source_start": rows[0]["id"],
         "source_end": rows[-1]["id"],
         "fallback_start": rows[-1]["timestamp_world"],
-        "current": _current_state(conn),
+        "current": _current_state(conn, datetime.fromisoformat(rows[-1]["timestamp_world"])),
         "interactions": _entries(data, "interactions"),
         "events": _entries(data, "events"),
         "notes": _entries(data, "notes"),

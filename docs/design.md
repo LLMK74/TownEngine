@@ -162,8 +162,12 @@ sentir.
 ### Revue des extractions (décision livrée)
 Chaque extraction (bouton « Extraire les faits », fin de scène, skip local et global) passe
 désormais par une étape de revue : le librarian propose (sans rien écrire), une popup affiche
-interactions, faits, notes typées et mutations — chaque item est éditable, supprimable, et on
-peut en ajouter. « Appliquer » écrit la version corrigée ; « Ignorer » n'écrit rien mais marque
+interactions, faits, notes typées et fermetures — chaque item est éditable, supprimable, et on
+peut ajouter une note. Les mutations proposées ne sont pas revues : elles sont appliquées telles
+quelles. La section « Statuts modifiés » n'affiche que les personnages touchés par
+l'extraction, avec le temps (« depuis X ») et la nature de chaque changement :
+ajouté (vert), modifié (orange, avec l'ancien → nouveau), supprimé (rouge, barré).
+« Appliquer » écrit la version corrigée ; « Ignorer » n'écrit rien mais marque
 les messages analysés comme traités (avancement de `last_extracted_id`). Le vieux flux
 auto-appliqué reste disponible via `POST /api/sessions/{id}/extract`.
 

@@ -140,9 +140,11 @@ s'il en porte un) > règle récurrente > domicile > sur place.
   message persistant, 🧭 analyse Kev, ✎ édition inline et 🗑 suppression (avec confirmation) ;
   les icônes sont attachées dès l'envoi (`start.message_id`).
 - **Revue des extractions** : toute extraction (bouton dédié, fin de scène, skip local/global)
-  ouvre une popup des propositions (interactions / faits / notes / mutations) — éditables,
-  supprimables, ajoutables ; « Appliquer » écrit, « Ignorer » marque seulement les messages
-  comme traités.
+  ouvre une popup des propositions (interactions / faits / notes / fermetures) — éditables,
+  supprimables, ajoutables ; les mutations sont appliquées sans revue ; une section « Statuts
+  modifiés » liste les personnages touchés avec « depuis X » et la nature du changement
+  (ajouté en vert, modifié en orange, supprimé en rouge) ; « Appliquer » écrit, « Ignorer »
+  marque seulement les messages comme traités.
 - **🔍 Prompt** : popup de débug affichant le prompt système réellement injecté, par personnage.
 - Avatars : glisser-déposer d'un PNG (ou JPEG/WebP) sur un personnage (listes, scène, fiche) ;
   avatar affiché dans les listes, la fiche et les messages du chat (initiale en placeholder),
