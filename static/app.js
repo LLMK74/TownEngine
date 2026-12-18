@@ -44,7 +44,7 @@ function addMessage(role, content, timestamp, charName, charId, msgId = null) {
   div.append(meta, body);
   if (msgId != null) div.append(buildMsgActions(div, body, msgId, role));
   messagesEl.appendChild(div);
-  div.scrollChatToBottom();
+  scrollChatToBottom();
   return body;
 }
 
@@ -2064,7 +2064,7 @@ $("chat-form").addEventListener("submit", async (event) => {
         } else if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
           pendingBody.textContent += evt.text;
-          pendingBody.scrollChatToBottom();
+          scrollChatToBottom();
         } else if (evt.type === "done") {
           dropPending();
           for (const m of evt.messages || []) {
@@ -2117,7 +2117,7 @@ $("replay-btn").addEventListener("click", async () => {
         } else if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("assistant", "", null, evt.character, evt.character_id);
           pendingBody.textContent += evt.text;
-          pendingBody.scrollChatToBottom();
+          scrollChatToBottom();
         } else if (evt.type === "done") {
           dropPending();
           for (const m of evt.messages || []) {
@@ -2167,11 +2167,11 @@ $("skip-form").addEventListener("submit", async (event) => {
         if (evt.type === "delta") {
           if (!pendingBody) pendingBody = addMessage("narrator", "", null);
           pendingBody.textContent += evt.text;
-          pendingBody.scrollChatToBottom();
+          scrollChatToBottom();
         } else if (evt.type === "status") {
           if (!pendingBody) pendingBody = addMessage("narrator", "", null);
           pendingBody.textContent = evt.text;
-          pendingBody.scrollChatToBottom();
+          scrollChatToBottom();
         } else if (evt.type === "done") {
           if (pendingBody) pendingBody.parentElement.remove();
           addMessage("narrator", evt.message.content, evt.message.timestamp_world);
