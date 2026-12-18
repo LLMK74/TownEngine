@@ -277,8 +277,13 @@ def test_propose_returns_current_state(tmp_path):
     conn.commit()
     proposals = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
     current = proposals["current"]
-    assert {"character": "Mira", "kind": "state", "text": "étudiante à l'université Volta"} in current
-    assert {"character": "Mira — Jane", "kind": "relation", "text": "camarade"} in current
+    assert {
+        "character": "Mira",
+        "kind": "state",
+        "text": "étudiante à l'université Volta",
+        "since": "quelques semaines",
+    } in current
+    assert {"character": "Mira — Jane", "kind": "relation", "text": "camarade", "since": "quelques semaines"} in current
     assert not any(item["text"] == "fatiguée" for item in current)
     again = run(propose(conn, ScriptedLLM(json.dumps({})), session, "test-model"))
     assert len(again["current"]) == 2
