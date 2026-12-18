@@ -228,6 +228,7 @@ async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         "notes": [],
         "closes": [],
         "mutations": [],
+        "raw_reply": "",
     }
     if not messages:
         return empty
@@ -246,6 +247,7 @@ async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
         "notes": _entries(data, "notes"),
         "closes": _entries(data, "closes"),
         "mutations": _entries(data, "mutations"),
+        "raw_reply": text,
     }
 
 
