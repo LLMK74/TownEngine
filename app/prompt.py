@@ -117,14 +117,15 @@ def build_system_prompt(
                     personality = personality[:120].rstrip() + "…"
                 line += f" — caractère : {personality}"
             relation = conn.execute(
-                "SELECT status, start_time FROM relations WHERE end_time IS NULL AND "
+                "SELECT status, start_time, note FROM relations WHERE end_time IS NULL AND "
                 "((character_a = ? AND character_b = ?) OR (character_a = ? AND character_b = ?)) LIMIT 1",
                 (character["id"], other["id"], other["id"], character["id"]),
             ).fetchone()
             if relation:
                 elapsed = format_elapsed(relation["start_time"], world_time)
                 suffix = f", depuis {elapsed}" if elapsed else ""
-                line += f" — relation : {relation['status']}{suffix}"
+                note = f" — {relation['note']}" if relation["note"] else ""
+                line += f" — relation : {relation['status']}{suffix}{note}"
             lines.append(line)
         note = (
             f"## Scène multi-personnages\n"
