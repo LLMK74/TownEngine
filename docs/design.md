@@ -171,6 +171,13 @@ ajouté (vert), modifié (orange, avec l'ancien → nouveau), supprimé (rouge, 
 les messages analysés comme traités (avancement de `last_extracted_id`). Le vieux flux
 auto-appliqué reste disponible via `POST /api/sessions/{id}/extract`.
 
+Le parsing des réponses du LLM (`app/json_reply.py`) tolère le mode thinking : segments
+`<|channel>thought ... <channel|>` retirés, blocs ```json``` et objets équilibrés extraits
+comme candidats, dernier candidat valide retenu (l'auto-correction du modèle est la meilleure).
+Si rien n'est exploitable (réponse tronquée), la revue affiche un message explicite au lieu
+d'une popup vide ; l'archiviste dispose d'un budget de génération élargi (6144 tokens) et son
+prompt impose un raisonnement bref avec UN SEUL bloc JSON final.
+
 ### Intégration dans les jalons
 - M2 (librarian) pose l'extraction et la provenance.
 - Les mutations arrivent avec le skip local/global (M1/M3) : c'est pendant les sauts de temps

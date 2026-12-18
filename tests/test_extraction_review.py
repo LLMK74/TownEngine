@@ -366,3 +366,35 @@ def test_apply_ignores_close_of_unknown_note(tmp_path):
     }
     counts = apply_proposals(conn, proposals)
     assert counts["closes"] == 0
+
+
+THINKING_REPLY = (
+    "<|channel>thought\nArchivist for a roleplay world. Drafting JSON... "
+    "Start: 2087-04-14T20:12... wait, month check...\n<channel|>"
+    "```json\n{\"interactions\": [{\"start\": \"2087-0414T20:10\"}]}\n```\n\n"
+    "Here is the clean version.\n```json\n" + LIBRARIAN_JSON + "\n```"
+)
+
+
+def test_propose_parses_thinking_output_with_self_correction(tmp_path):
+    conn, _, _, _, session = make_world(tmp_path)
+    proposals = run(propose(conn, ScriptedLLM(THINKING_REPLY), session, "test-model"))
+    assert proposals["processed"] == 2
+    assert len(proposals["interactions"]) == 1
+    assert proposals["interactions"][0]["characters"] == ["Mira", "Jane"]
+    assert proposals["interactions"][0]["start"] == "2087-03-16T10:30"
+    assert len(proposals["notes"]) == 1
+
+
+def test_propose_returns_empty_lists_on_truncated_output(tmp_path):
+    conn, _, _, _, session = make_world(tmp_path)
+    truncated = (
+        "<|channel>thought\nAnalyse très longue...\n<channel|>"
+        '```json\n{"interactions": [{"characters": ["Jay"'
+    )
+    proposals = run(propose(conn, ScriptedLLM(truncated), session, "test-model"))
+    assert proposals["processed"] == 2
+    assert proposals["interactions"] == []
+    assert proposals["events"] == []
+    assert proposals["notes"] == []
+    assert proposals["mutations"] == []

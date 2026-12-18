@@ -1,15 +1,14 @@
-import json
-import re
 import sqlite3
 from datetime import datetime
 from typing import AsyncIterator
 
 from .dates_fr import format_elapsed
 from .facts import add_fact, close_fact
+from .json_reply import parse_json_reply
 from .mutator import MUTATOR_VERSION, apply_mutation, record_rejected, upcoming_days
 from .schedule import iso_minutes
 
-LIBRARIAN_VERSION = 4
+LIBRARIAN_VERSION = 5
 
 LIBRARIAN_SYSTEM = """Tu es l'archiviste d'un monde de roleplay. On te donne les derniers échanges
 d'une conversation avec leur date dans le monde. Extrais uniquement les informations durables au
@@ -44,7 +43,10 @@ Règles :
   {"a": "NomA", "b": "NomB"}. Si le statut a seulement CHANGÉ, ne close pas :
   propose une relation_update à la place.
 - N'invente rien, n'extrapole pas. Ignore salutations et frivolités. Utilise les dates des messages.
-- Réponds UNIQUEMENT avec le JSON.
+- Garde tout raisonnement bref (quelques lignes au maximum) pour réserver le budget de
+  génération au JSON. Réponds avec UN SEUL bloc JSON final : ne montre jamais plusieurs
+  versions, ne te corrige pas après coup.
+- Réponds UNIQUEMENT avec le JSON, dans un bloc ```json```.
 
 Mutations : si un événement INHABITUEL et DURABLE change la vie d'un personnage (enlèvement,
 maladie, nouvel hobby, déménagement, brouille, rupture, perte d'emploi), OU si un événement
@@ -71,17 +73,6 @@ async def _collect(stream: AsyncIterator[str]) -> str:
     async for delta in stream:
         parts.append(delta)
     return "".join(parts)
-
-
-def _parse_json(text: str) -> dict:
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if not match:
-        return {}
-    try:
-        data = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _clamp_importance(value) -> int:
@@ -240,8 +231,8 @@ async def propose(conn: sqlite3.Connection, llm, session_id: int, model: str) ->
     }
     if not messages:
         return empty
-    text = await _collect(llm.stream_chat(messages))
-    data = _parse_json(text)
+    text = await _collect(llm.stream_chat(messages, max_tokens=6144))
+    data = parse_json_reply(text)
     return {
         "session_id": session_id,
         "processed": len(rows),
