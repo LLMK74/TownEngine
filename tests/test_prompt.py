@@ -155,3 +155,43 @@ def test_system_prompt_injects_variation_and_kev_guide(tmp_path):
     assert "## Guide de réponse" in prompt
     assert "Réponds en une ou deux phrases" in prompt
     assert "Varie la structure de tes répliques" in prompt
+
+
+def test_journal_section_below_character_with_time_aid(tmp_path):
+    from app.dates_fr import format_ago
+
+    conn = make_world(tmp_path)
+    character = conn.execute("SELECT * FROM characters").fetchone()
+    session = conn.execute("INSERT INTO sessions (character_id) VALUES (?)", (character["id"],)).lastrowid
+    conn.execute(
+        "INSERT INTO messages (session_id, timestamp_world, role, content) VALUES (?, '2087-03-15T10:00', 'user', 'On ira au festival du quartier ?')",
+        (session,),
+    )
+    conn.execute(
+        "INSERT INTO interactions (timestamp_world, time_end, character_ids, location_id, summary, importance) "
+        "VALUES ('2087-03-15T10:00', '2087-03-15T10:30', '1', 2, 'Mira et Jay ont parlé du festival', 2)"
+    )
+    conn.commit()
+
+    now = datetime.fromisoformat("2087-03-15T20:30")
+    prompt = build_system_prompt(conn, character, now, "", session_id=session)
+    char_idx = prompt.index("## Personnage à incarner")
+    journal_idx = prompt.index("## L'histoire de Mira (extraits du journal)")
+    incarn_idx = prompt.index("## Comment incarner")
+    assert char_idx < journal_idx < incarn_idx
+    assert "Souvenirs pertinents" not in prompt
+    assert "(échange)" in prompt
+    assert "il y a" in prompt
+
+
+def test_format_ago_uses_minutes_below_an_hour(tmp_path):
+    from app.dates_fr import format_ago
+
+    now = datetime.fromisoformat("2087-03-15T20:30")
+    assert format_ago("2087-03-15T20:29", now) == "il y a une minute"
+    assert format_ago("2087-03-15T20:07", now) == "il y a 23 minutes"
+    assert format_ago("2087-03-15T19:00", now) == "il y a une heure"
+    assert format_ago("2087-03-14T20:30", now) == "il y a un jour"
+    assert format_ago("2087-03-01T20:30", now) == "il y a quelques semaines"
+    assert format_ago("2087-01-29T20:30", now) == "il y a un mois"
+    assert format_ago("2086-03-15T20:30", now) == "il y a une année"

@@ -86,6 +86,9 @@ def build_system_prompt(
         f"Personnalité : {character['personality'] or 'non définie'}\n"
         f"Description : {character['description'] or 'non définie'}\n"
     )
+    memories = retrieve_memories(conn, character, world_time, location_id, session_id)
+    if memories:
+        sections.append(memories)
     sections.append(INCARNATION_NOTE)
     sections.append(render_world_view(state))
     if scene_location:
@@ -133,9 +136,6 @@ def build_system_prompt(
             "préfixer par un nom.\n"
         )
         sections.append(note)
-    memories = retrieve_memories(conn, character, world_time, location_id, session_id)
-    if memories:
-        sections.append(memories)
     sections.append(CONTEXT_END_MARKER)
     if variation_notice:
         sections.append(f"{variation_notice}\n")
@@ -163,7 +163,8 @@ def retrieve_memories(
     memories = relevant_memories(
         conn, character["id"], world_time, context_words=context_words, location_id=location_id
     )
-    return format_memories(memories)
+    title = f"L'histoire de {character['name']} (extraits du journal)"
+    return format_memories(memories, title=title)
 
 
 def strip_speaker_prefix(text: str, names: list[str]) -> str:

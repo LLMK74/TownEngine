@@ -46,3 +46,18 @@ def format_elapsed(start: str, now: datetime) -> str:
     if days < 700:
         return "une année"
     return "quelques années"
+
+
+def format_ago(start: str, now: datetime) -> str:
+    try:
+        start_dt = datetime.fromisoformat(start)
+    except (TypeError, ValueError):
+        return ""
+    seconds = max(0.0, (now - start_dt).total_seconds())
+    if seconds < 3600:
+        minutes = round(seconds / 60)
+        if minutes <= 1:
+            return "il y a une minute"
+        return f"il y a {minutes} minutes"
+    elapsed = format_elapsed(start, now)
+    return f"il y a {elapsed}" if elapsed else ""

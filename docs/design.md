@@ -59,8 +59,11 @@ pas encore une sélection. La construction est donc découpée pour garder cette
    tu sais et crois / Tes buts / Relations / Situation). Sélection aujourd'hui déterministe et
    raisonnable (15 notes ouvertes, relations ouvertes).
 3. **`prompt.build_system_prompt`** assemble : en-tête, style, règles du monde, personnage,
-   « Comment incarner », vue du personnage, éléments de scène (lieu, interlocuteur,
-   multi-persos), souvenirs, marqueur de fin, instructions de réplique.
+   **« L'histoire de {nom} (extraits du journal) »** (souvenirs placés directement sous le
+   personnage, chaque entrée datée avec une aide temporelle « il y a … » — minutes exactes
+   sous une heure, sinon le vocabulaire relatif), « Comment incarner », vue du personnage,
+   éléments de scène (lieu, interlocuteur, multi-persos), marqueur de fin, instructions
+   de réplique.
 
 La couture est entre 1/2 et 3 : un sélecteur LLM pourrait lire l'instantané (1) et produire
 lui-même la partie personnage du prompt avec les infos qu'il juge pertinentes, sans toucher au
