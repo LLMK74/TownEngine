@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import datetime
 
-from .dates_fr import format_elapsed, format_world_date
+from .dates_fr import elapsed_minutes, format_elapsed, format_world_date
 from .facts import query as query_facts
 from .schedule import resolve_at, schedule_summary
 
@@ -12,6 +12,7 @@ NOTE_TITLES = {
 }
 
 NOTES_LIMIT = 15
+JUST_ARRIVED_MINUTES = 15
 
 
 def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
@@ -29,6 +30,34 @@ def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
             else None
         )
     return " > ".join(reversed(parts))
+
+
+def occupants(
+    conn: sqlite3.Connection,
+    location_id: int | None,
+    character_id: int,
+    world_time: datetime,
+) -> list[dict]:
+    if location_id is None:
+        return []
+    rows = conn.execute(
+        "SELECT c.name, h.start_time FROM location_history h "
+        "JOIN characters c ON c.id = h.character_id "
+        "WHERE h.location_id = ? AND h.end_time IS NULL AND h.character_id != ? "
+        "ORDER BY c.name",
+        (location_id, character_id),
+    ).fetchall()
+    result: list[dict] = []
+    for row in rows:
+        minutes = elapsed_minutes(row["start_time"], world_time)
+        result.append(
+            {
+                "name": row["name"],
+                "since": format_elapsed(row["start_time"], world_time) or None,
+                "just_arrived": minutes is not None and minutes < JUST_ARRIVED_MINUTES,
+            }
+        )
+    return result
 
 
 def world_state(
@@ -93,6 +122,7 @@ def world_state(
             "description": location_desc,
             "since": since,
         },
+        "occupants": occupants(conn, location_id, character["id"], world_time),
         "activity": activity,
         "notes": notes,
         "relations": relations,
@@ -134,6 +164,15 @@ def render_situation(state: dict) -> str:
         f"Date et heure dans le monde : {state['date']}\n"
         f"Lieu : {location['path']}{since}"
     )
+    parts: list[str] = []
+    for occupant in state.get("occupants") or []:
+        if occupant["just_arrived"]:
+            parts.append(f"{occupant['name']} (vient d'arriver)")
+        else:
+            suffix = f" (depuis {occupant['since']})" if occupant["since"] else ""
+            parts.append(f"{occupant['name']}{suffix}")
+    if parts:
+        situation += "\nPersonnes présentes ici : " + ", ".join(parts)
     if state["activity"]:
         situation += f"\nActivité en cours : {state['activity']}"
     if location["description"]:

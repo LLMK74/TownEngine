@@ -53,11 +53,12 @@ Le prompt actuel balance relations/faits/croyances/schedule directement : c'est 
 pas encore une sélection. La construction est donc découpée pour garder cette évolution ouverte :
 
 1. **`character_view.world_state`** lit l'état du monde et produit un **instantané sérialisable en
-   JSON** (identité, lieu + depuis, activité, notes ouvertes avec durée, relations ouvertes,
-   routine) — aucune mise en forme.
+   JSON** (identité, lieu + depuis, occupants du lieu avec durée ou « vient d'arriver », activité,
+   notes ouvertes avec durée, relations ouvertes, routine) — aucune mise en forme.
 2. **`character_view.render`** transforme l'instantané en markdown (sections État actuel / Ce que
-   tu sais et crois / Tes buts / Relations / Situation). Sélection aujourd'hui déterministe et
-   raisonnable (15 notes ouvertes, relations ouvertes).
+   tu sais et crois / Tes buts / Relations / Situation — la Situation liste aussi les personnes
+   présentes dans le lieu avec leur durée de présence, « vient d'arriver » sous 15 minutes).
+   Sélection aujourd'hui déterministe et raisonnable (15 notes ouvertes, relations ouvertes).
 3. **`prompt.build_system_prompt`** assemble : en-tête, style, règles du monde, personnage,
    **« L'histoire de {nom} (extraits du journal) »** (souvenirs placés directement sous le
    personnage, chaque entrée datée avec une aide temporelle « il y a … » — minutes exactes

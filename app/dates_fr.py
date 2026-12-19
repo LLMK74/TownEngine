@@ -48,6 +48,14 @@ def format_elapsed(start: str, now: datetime) -> str:
     return "quelques années"
 
 
+def elapsed_minutes(start: str, now: datetime) -> float | None:
+    try:
+        start_dt = datetime.fromisoformat(start)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, (now - start_dt).total_seconds()) / 60
+
+
 def format_ago(start: str, now: datetime) -> str:
     try:
         start_dt = datetime.fromisoformat(start)

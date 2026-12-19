@@ -195,3 +195,29 @@ def test_format_ago_uses_minutes_below_an_hour(tmp_path):
     assert format_ago("2087-03-01T20:30", now) == "il y a quelques semaines"
     assert format_ago("2087-01-29T20:30", now) == "il y a un mois"
     assert format_ago("2086-03-15T20:30", now) == "il y a une année"
+
+
+def test_system_prompt_shows_location_occupants(tmp_path):
+    conn = make_world(tmp_path)
+    jay = conn.execute(
+        "INSERT INTO characters (name, description, current_location_id) VALUES (?, ?, 2)",
+        ("Jay", "Professeur"),
+    ).lastrowid
+    nyx = conn.execute(
+        "INSERT INTO characters (name, current_location_id) VALUES ('Nyx', 2)"
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, 2, '2087-03-15T18:00')",
+        (jay,),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, 2, '2087-03-15T20:28')",
+        (nyx,),
+    )
+    conn.commit()
+
+    character = conn.execute("SELECT * FROM characters WHERE name = 'Mira'").fetchone()
+    prompt = build_system_prompt(
+        conn, character, datetime.fromisoformat("2087-03-15T20:30"), ""
+    )
+    assert "Personnes présentes ici : Jay (depuis quelques heures), Nyx (vient d'arriver)" in prompt

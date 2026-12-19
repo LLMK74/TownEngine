@@ -51,6 +51,52 @@ def test_world_state_snapshot_lists_open_notes_and_relations(tmp_path):
     assert json.dumps(state)
 
 
+def test_world_state_lists_occupants_with_durations(tmp_path):
+    conn, mira, jane, bar = make_world(tmp_path)
+    nyx = conn.execute(
+        "INSERT INTO characters (name, current_location_id) VALUES ('Nyx', ?)", (bar,)
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T19:00')",
+        (mira, bar),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T20:00')",
+        (jane, bar),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T20:28')",
+        (nyx, bar),
+    )
+    conn.commit()
+    character = conn.execute("SELECT * FROM characters WHERE id = ?", (mira,)).fetchone()
+    state = world_state(conn, character, datetime.fromisoformat("2087-03-15T20:30"))
+    assert state["location"]["since"] == "une heure"
+    assert state["occupants"] == [
+        {"name": "Jane", "since": "quelques minutes", "just_arrived": False},
+        {"name": "Nyx", "since": "quelques minutes", "just_arrived": True},
+    ]
+
+
+def test_render_situation_shows_occupants_and_recent_arrival(tmp_path):
+    conn, mira, jane, bar = make_world(tmp_path)
+    nyx = conn.execute(
+        "INSERT INTO characters (name, current_location_id) VALUES ('Nyx', ?)", (bar,)
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T20:00')",
+        (jane, bar),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T20:28')",
+        (nyx, bar),
+    )
+    conn.commit()
+    character = conn.execute("SELECT * FROM characters WHERE id = ?", (mira,)).fetchone()
+    text = build(conn, character, datetime.fromisoformat("2087-03-15T20:30"))
+    assert "Personnes présentes ici : Jane (depuis quelques minutes), Nyx (vient d'arriver)\n" in text
+
+
 def test_render_produces_markdown_sections(tmp_path):
     conn, mira, _jane, _bar = make_world(tmp_path)
     character = conn.execute("SELECT * FROM characters WHERE id = ?", (mira,)).fetchone()
