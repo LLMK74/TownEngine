@@ -2,7 +2,7 @@ import re
 import sqlite3
 from datetime import datetime
 
-from .dates_fr import MONTHS_FR
+from .dates_fr import MONTHS_FR, format_ago
 from .facts import memory_facts
 
 STOPWORDS = {
@@ -91,6 +91,7 @@ def relevant_memories(
                 "kind": candidate["kind"],
                 "when": started,
                 "when_display": _fmt_date(started),
+                "ago": format_ago(started, now),
                 "summary": candidate["summary"],
                 "importance": candidate["importance"],
                 "score": round(score, 2),
@@ -99,12 +100,16 @@ def relevant_memories(
     return results
 
 
-def format_memories(memories: list[dict]) -> str:
+def format_memories(memories: list[dict], title: str | None = None) -> str:
     if not memories:
         return ""
     labels = {"interaction": "échange", "fact": "fait", "state": "état", "belief": "croyance", "goal": "but"}
-    lines = ["Souvenirs pertinents (extraits de conversations passées) :"]
+    heading = f"## {title}" if title else "Souvenirs pertinents (extraits de conversations passées) :"
+    lines = [heading]
     for memory in memories:
         label = labels.get(memory["kind"], "fait")
-        lines.append(f"- [{memory['when_display']}] ({label}) {memory['summary']}")
+        when = memory["when_display"]
+        ago = memory.get("ago") or ""
+        stamp = f"{when} — {ago}" if ago else when
+        lines.append(f"- [{stamp}] ({label}) {memory['summary']}")
     return "\n".join(lines)
