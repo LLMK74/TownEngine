@@ -22,7 +22,9 @@ def open_position(conn: sqlite3.Connection, character_id: int) -> sqlite3.Row | 
     ).fetchone()
 
 
-def resolve_at(conn: sqlite3.Connection, character_id: int, dt: datetime) -> tuple[int | None, str | None, str]:
+def resolve_since(
+    conn: sqlite3.Connection, character_id: int, dt: datetime
+) -> tuple[int | None, str | None, str, datetime | None]:
     day = dt.strftime("%Y-%m-%d")
     moment = dt.time()
     overrides = conn.execute(
@@ -34,20 +36,34 @@ def resolve_at(conn: sqlite3.Connection, character_id: int, dt: datetime) -> tup
         if override["start_time"] and override["end_time"]:
             if not (parse_hhmm(override["start_time"]) <= moment < parse_hhmm(override["end_time"])):
                 continue
-        return override["location_id"], override["activity"] or None, "override"
+        base = datetime.strptime(override["date_start"], "%Y-%m-%d").date()
+        if base < dt.date():
+            base = dt.date()
+        start = (
+            datetime.combine(base, parse_hhmm(override["start_time"]))
+            if override["start_time"]
+            else datetime.combine(base, time.min)
+        )
+        return override["location_id"], override["activity"] or None, "override", start
     weekday = dt.isoweekday()
     for rule in conn.execute(
         "SELECT * FROM schedules WHERE character_id = ? ORDER BY id", (character_id,)
     ):
         days = {int(d) for d in rule["days"].split(",") if d.strip()}
         if weekday in days and parse_hhmm(rule["start_time"]) <= moment < parse_hhmm(rule["end_time"]):
-            return rule["location_id"], rule["activity"] or None, "schedule"
+            start = datetime.combine(dt.date(), parse_hhmm(rule["start_time"]))
+            return rule["location_id"], rule["activity"] or None, "schedule", start
     character = conn.execute(
         "SELECT home_location_id FROM characters WHERE id = ?", (character_id,)
     ).fetchone()
     if character is not None and character["home_location_id"] is not None:
-        return character["home_location_id"], None, "home"
-    return None, None, "position"
+        return character["home_location_id"], None, "home", None
+    return None, None, "position", None
+
+
+def resolve_at(conn: sqlite3.Connection, character_id: int, dt: datetime) -> tuple[int | None, str | None, str]:
+    location, activity, kind, _start = resolve_since(conn, character_id, dt)
+    return location, activity, kind
 
 
 def plan_interval(

@@ -133,3 +133,46 @@ def test_render_groups_notes_by_kind(tmp_path):
     text = render(state)
     assert "## Tes buts\n- Depuis un jour : retrouver son médaille\n" in text
     assert "## État actuel" in text
+
+
+def test_occupant_since_uses_schedule_not_stale_history(tmp_path):
+    conn, mira, _jane, bar = make_world(tmp_path)
+    richard = conn.execute(
+        "INSERT INTO characters (name, current_location_id) VALUES ('Richard', ?)", (bar,)
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO schedules (character_id, days, start_time, end_time, location_id, activity) "
+        "VALUES (?, '1,2,3,4,5,6,7', '18:00', '23:00', ?, 'serve')",
+        (richard, bar),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T21:20')",
+        (richard, bar),
+    )
+    conn.commit()
+    character = conn.execute("SELECT * FROM characters WHERE id = ?", (mira,)).fetchone()
+    state = world_state(conn, character, datetime.fromisoformat("2087-03-15T21:28"))
+    occupants = {o["name"]: o for o in state["occupants"]}
+    assert occupants["Richard"]["since"] == "quelques heures"
+    assert occupants["Richard"]["just_arrived"] is False
+
+
+def test_occupant_absent_when_schedule_points_elsewhere(tmp_path):
+    conn, mira, _jane, bar = make_world(tmp_path)
+    office = conn.execute("INSERT INTO locations (name, parent_id) VALUES ('Bureau', 1)").lastrowid
+    helen = conn.execute(
+        "INSERT INTO characters (name, current_location_id) VALUES ('Helen', ?)", (bar,)
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO schedules (character_id, days, start_time, end_time, location_id) "
+        "VALUES (?, '1,2,3,4,5,6,7', '09:00', '23:00', ?)",
+        (helen, office),
+    )
+    conn.execute(
+        "INSERT INTO location_history (character_id, location_id, start_time) VALUES (?, ?, '2087-03-15T08:00')",
+        (helen, bar),
+    )
+    conn.commit()
+    character = conn.execute("SELECT * FROM characters WHERE id = ?", (mira,)).fetchone()
+    state = world_state(conn, character, datetime.fromisoformat("2087-03-15T21:28"))
+    assert [o["name"] for o in state["occupants"]] == []

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from .dates_fr import elapsed_minutes, format_elapsed, format_world_date
 from .facts import query as query_facts
-from .schedule import resolve_at, schedule_summary
+from .schedule import open_position, resolve_at, resolve_since, schedule_summary
 
 NOTE_TITLES = {
     "state": "## État actuel",
@@ -32,6 +32,30 @@ def location_path(conn: sqlite3.Connection, location_id: int | None) -> str:
     return " > ".join(reversed(parts))
 
 
+def effective_location(conn: sqlite3.Connection, character_id: int, world_time: datetime) -> int | None:
+    resolved, _activity, _kind = resolve_at(conn, character_id, world_time)
+    if resolved is not None:
+        return resolved
+    open_row = open_position(conn, character_id)
+    return open_row["location_id"] if open_row else None
+
+
+def presence_start(
+    conn: sqlite3.Connection, character_id: int, location_id: int, world_time: datetime
+) -> datetime | None:
+    _loc, _activity, kind, start = resolve_since(conn, character_id, world_time)
+    candidates: list[datetime] = []
+    if kind in ("schedule", "override") and start is not None:
+        candidates.append(start)
+    open_row = open_position(conn, character_id)
+    if open_row is not None and open_row["location_id"] == location_id:
+        try:
+            candidates.append(datetime.fromisoformat(open_row["start_time"]))
+        except (TypeError, ValueError):
+            pass
+    return min(candidates) if candidates else None
+
+
 def occupants(
     conn: sqlite3.Connection,
     location_id: int | None,
@@ -41,19 +65,19 @@ def occupants(
     if location_id is None:
         return []
     rows = conn.execute(
-        "SELECT c.name, h.start_time FROM location_history h "
-        "JOIN characters c ON c.id = h.character_id "
-        "WHERE h.location_id = ? AND h.end_time IS NULL AND h.character_id != ? "
-        "ORDER BY c.name",
-        (location_id, character_id),
+        "SELECT id, name FROM characters WHERE id != ? ORDER BY name",
+        (character_id,),
     ).fetchall()
     result: list[dict] = []
     for row in rows:
-        minutes = elapsed_minutes(row["start_time"], world_time)
+        if effective_location(conn, row["id"], world_time) != location_id:
+            continue
+        start = presence_start(conn, row["id"], location_id, world_time)
+        minutes = elapsed_minutes(start.isoformat(), world_time) if start else None
         result.append(
             {
                 "name": row["name"],
-                "since": format_elapsed(row["start_time"], world_time) or None,
+                "since": (format_elapsed(start.isoformat(), world_time) or None) if start else None,
                 "just_arrived": minutes is not None and minutes < JUST_ARRIVED_MINUTES,
             }
         )
@@ -71,14 +95,10 @@ def world_state(
         if row and row["description"]:
             location_desc = row["description"]
     since: str | None = None
-    if location_id == character["current_location_id"]:
-        row = conn.execute(
-            "SELECT start_time FROM location_history WHERE character_id = ? AND end_time IS NULL "
-            "ORDER BY id DESC LIMIT 1",
-            (character["id"],),
-        ).fetchone()
-        if row:
-            since = format_elapsed(row["start_time"], world_time) or None
+    if location_id is not None:
+        start = presence_start(conn, character["id"], location_id, world_time)
+        if start is not None:
+            since = format_elapsed(start.isoformat(), world_time) or None
     notes: list[dict] = []
     for fact in query_facts(
         conn,
